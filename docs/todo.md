@@ -206,6 +206,8 @@ VERBOSE=true               # Show additional details like Zettel ID (default: fa
                            # Note: -v/--verbose flag takes precedence
 ```
 
+With completed tasks hidden, the TUI task list also hides completed subtasks at every nesting level. They still count toward the parent's progress. To show completed tasks, set `SHOW_COMPLETED=true` or set `show_completed = true` under `[todo]` in `config.toml`.
+
 ### Command-Line Options
 
 - `-v, --verbose` - Show additional details like Zettel ID column

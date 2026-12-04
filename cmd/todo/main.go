@@ -1558,8 +1558,6 @@ func reloadTasksCmd() tea.Cmd {
 	}
 }
 
-// groupAndFilter groups tasks with children, then strips completed children
-// (unless a parent has mixed completed/non-completed children).
 func groupAndFilter(tasks []*task.Task, c *configpkg.Config) []*task.Task {
 	grouped := task.GroupWithChildren(tasks)
 	if !c.Todo.ShowCompleted {

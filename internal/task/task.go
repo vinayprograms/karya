@@ -1292,32 +1292,12 @@ func GroupWithChildren(tasks []*Task) []*Task {
 	return result
 }
 
-// FilterCompletedChildren removes completed child tasks from the list unless
-// the parent has a mix of completed and non-completed children. A parent with
-// ALL children completed has its children stripped (nothing actionable to show).
-// A parent with mixed states keeps all children visible (the mixed state is
-// intentional and the user needs to see it).
+// FilterCompletedChildren removes completed child tasks from the list.
 func FilterCompletedChildren(tasks []*Task, c *config.Config) []*Task {
 	result := make([]*Task, 0, len(tasks))
-	for _, t := range tasks {
-		if t.Parent == nil {
-			result = append(result, t)
-			// Check if this parent has any non-completed children in the list
-			hasActive := false
-			for _, child := range t.Children {
-				if !child.IsCompleted(c) {
-					hasActive = true
-					break
-				}
-			}
-			// Mixed state: keep all children. All completed: skip children.
-			if hasActive {
-				for _, child := range t.Children {
-					result = append(result, child)
-				}
-			}
-		} else {
-			// Standalone task (parent not in this list) — already filtered by ListTasks
+	for _, item := range tasks {
+		if item.Parent == nil || !item.IsCompleted(c) {
+			result = append(result, item)
 		}
 	}
 	return result

@@ -234,6 +234,44 @@ func TestListTasks(t *testing.T) {
 	}
 }
 
+func TestGroupAndFilterCompletedSubtasks(t *testing.T) {
+	cfg := createTestConfig()
+	cfg.Directories.Projects = t.TempDir()
+	filePath := filepath.Join(cfg.Directories.Projects, "tasks.md")
+	content := "TODO: Parent\n  DONE: Finished child\n  TODO: Open child\n    COMPLETED: Finished grandchild\n    TODO: Open grandchild\n"
+	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name          string
+		showCompleted bool
+		want          string
+	}{
+		{"hidden", false, "Parent, Open child, Open grandchild"},
+		{"shown", true, "Parent, Finished child, Open child, Finished grandchild, Open grandchild"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg.Todo.ShowCompleted = test.showCompleted
+			tasks, err := task.ListTasks(cfg, "", cfg.Todo.ShowCompleted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			grouped := groupAndFilter(tasks, cfg)
+			var titles []string
+			for _, item := range grouped {
+				titles = append(titles, item.Title)
+			}
+			if got := strings.Join(titles, ", "); got != test.want {
+				t.Fatalf("visible tasks = %q, want %q", got, test.want)
+			}
+			if done, total := grouped[0].PendingChildCount(cfg); done != 1 || total != 2 {
+				t.Errorf("child progress = %d/%d, want 1/2", done, total)
+			}
+		})
+	}
+}
+
 func TestTaskItemMarkdownRendering(t *testing.T) {
 	cfg := createTestConfig()
 
