@@ -36,7 +36,6 @@ type ColorScheme struct {
 	inProgressColor     lipgloss.Style
 	completedColor      lipgloss.Style
 	somedayColor        lipgloss.Style
-	containerColor      lipgloss.Style
 	taskColor           lipgloss.Style
 	completedTaskColor  lipgloss.Style
 	specialTagColor     lipgloss.Style
@@ -63,7 +62,6 @@ func InitializeColors(cfg *configpkg.Config) {
 		inProgressColor:     s.InProgress,
 		completedColor:      s.Completed,
 		somedayColor:        s.Someday,
-		containerColor:      s.Container,
 		taskColor:           s.Task,
 		completedTaskColor:  s.CompletedTask,
 		tagColor:            s.Tag,
@@ -109,8 +107,6 @@ func statusStyles(st task.Status) (kwStyle, titleStyle lipgloss.Style) {
 		return colors.activeColor, colors.taskColor
 	case task.Someday:
 		return colors.somedayColor, colors.taskColor
-	case task.Container:
-		return colors.containerColor, colors.taskColor
 	case task.Events:
 		return colors.eventsColor, colors.taskColor
 	}
@@ -292,13 +288,6 @@ func (i noResultsItem) Title() string { return "No results found" }
 
 func (i noResultsItem) Description() string { return "" }
 
-type viewMode int
-
-const (
-	viewWork viewMode = iota
-	viewContainers
-)
-
 type model struct {
 	list             list.Model
 	tasks            []*task.Task
@@ -315,7 +304,6 @@ type model struct {
 	filtering        bool
 	allItems         []list.Item
 	structuredMode   bool
-	viewMode         viewMode
 	loading          bool
 	searchTerm       string // Track search term for editor highlighting
 
@@ -688,7 +676,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if !m.structuredMode {
 					m.structuredMode = true
 					m.config.Todo.Structured = true
-					m.viewMode = viewWork
 					return m, reloadTasksCmd()
 				}
 				return m, nil
@@ -699,35 +686,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.structuredMode {
 					m.structuredMode = false
 					m.config.Todo.Structured = false
-					m.viewMode = viewWork
 					return m, reloadTasksCmd()
 				}
 				return m, nil
-			}
-
-			// View switching
-			switch msg.String() {
-			case "tab":
-				switch m.viewMode {
-				case viewWork:
-					m.viewMode = viewContainers
-				case viewContainers:
-					m.viewMode = viewWork
-				}
-				m.customFilter = ""
-				return m, reloadTasksCmd()
-			case "1":
-				if m.viewMode != viewWork {
-					m.viewMode = viewWork
-					m.customFilter = ""
-					return m, reloadTasksCmd()
-				}
-			case "2":
-				if m.viewMode != viewContainers {
-					m.viewMode = viewContainers
-					m.customFilter = ""
-					return m, reloadTasksCmd()
-				}
 			}
 
 			switch msg.String() {
@@ -824,14 +785,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				})
 				m.tasks = groupAndFilter(m.tasks, m.config)
 
-				// Partition routines from work tasks
-				work, _, containers := task.Partition(m.tasks, m.config)
-				switch m.viewMode {
-				case viewContainers:
-					m.tasks = containers
-				default:
-					m.tasks = work
-				}
+				m.tasks, _ = task.Partition(m.tasks, m.config)
 
 				m.projectColWidth = calculateProjectColWidth(m.tasks)
 				m.keywordColWidth = calculateKeywordColWidth(m.tasks)
@@ -851,14 +805,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				newTasks := appendNewTasksOnly(m.tasks, tasks, m.config)
 				m.tasks = groupAndFilter(newTasks, m.config)
 
-				// Partition routines from work tasks
-				work, _, containers := task.Partition(m.tasks, m.config)
-				switch m.viewMode {
-				case viewContainers:
-					m.tasks = containers
-				default:
-					m.tasks = work
-				}
+				m.tasks, _ = task.Partition(m.tasks, m.config)
 
 				m.projectColWidth = calculateProjectColWidth(m.tasks)
 				m.keywordColWidth = calculateKeywordColWidth(m.tasks)
@@ -920,14 +867,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 			m.tasks = groupAndFilter(m.tasks, m.config)
 
-			// Partition routines from work tasks
-			work, _, containers := task.Partition(m.tasks, m.config)
-			switch m.viewMode {
-			case viewContainers:
-				m.tasks = containers
-			default:
-				m.tasks = work
-			}
+			m.tasks, _ = task.Partition(m.tasks, m.config)
 
 			m.projectColWidth = calculateProjectColWidth(m.tasks)
 			m.keywordColWidth = calculateKeywordColWidth(m.tasks)
@@ -940,8 +880,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.list.SetItems(items)
 			m.applyCustomFilter() // Reapply any active filter
 			m.list.ResetSelected()
-
-			// Update title bar text and color for current view
 		}
 		return m, nil
 	case editorFinishedMsg:
@@ -986,14 +924,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tasks = groupAndFilter(mergeTasksPreservingOrder(m.tasks, tasks, m.config), m.config)
 		}
 
-		// Partition into work/routines/containers for current view
-		work, _, containers := task.Partition(m.tasks, m.config)
-		switch m.viewMode {
-		case viewContainers:
-			m.tasks = containers
-		default:
-			m.tasks = work
-		}
+		m.tasks, _ = task.Partition(m.tasks, m.config)
 
 		m.projectColWidth = calculateProjectColWidth(m.tasks)
 		m.keywordColWidth = calculateKeywordColWidth(m.tasks)
@@ -1044,7 +975,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.termWidth = msg.Width
 		m.termHeight = msg.Height
 		m.list.SetWidth(msg.Width)
-		m.list.SetHeight(msg.Height - 4) // reserve: tabbar(1) + blank(1) + help(1) + margin(1)
+		m.list.SetHeight(msg.Height - 4) // reserve: title(1) + blank(1) + help(1) + margin(1)
 		// Rebuild items with new title width
 		newTitleWidth := m.calcMaxTitleWidth()
 		for idx, item := range m.allItems {
@@ -1174,11 +1105,8 @@ func (m model) View() string {
 
 	view := m.list.View()
 
-	// Build header: title + tab bar + optional filter/pagination
-	var header []string
-
-	// Tab bar
-	header = append(header, m.renderTabBar())
+	// Build header: title + optional filter/pagination
+	header := []string{m.renderTitle()}
 
 	// Filter status
 	if m.filtering || m.customFilter != "" {
@@ -1566,50 +1494,16 @@ func groupAndFilter(tasks []*task.Task, c *configpkg.Config) []*task.Task {
 	return grouped
 }
 
-// renderTabBar renders a styled tab bar showing all views with the active one highlighted.
-func (m *model) renderTabBar() string {
-	type tabDef struct {
-		label string
-		mode  viewMode
-		color string
-	}
-
-	workLabel := "Tasks"
+func (m model) renderTitle() string {
+	title := "Tasks (All)"
 	if m.structuredMode {
-		workLabel += " (Zettelkasten)"
-	} else {
-		workLabel += " (All)"
+		title = "Tasks (Zettelkasten)"
 	}
-
-	tabs := []tabDef{
-		{workLabel, viewWork, ""},
-		{"Containers", viewContainers, m.config.Colors.ContainerColor},
-	}
-
-	activeStyle := lipgloss.NewStyle().
+	return lipgloss.NewStyle().
 		Foreground(lipgloss.Color("0")).
-		Background(lipgloss.Color(m.config.Colors.ProjectColor))
-	dimStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("240"))
-
-	var parts []string
-	for i, tab := range tabs {
-		label := fmt.Sprintf(" %d.%s ", i+1, tab.label)
-		if tab.mode == m.viewMode {
-			if tab.color != "" {
-				parts = append(parts, lipgloss.NewStyle().
-					Foreground(lipgloss.Color("0")).
-					Background(lipgloss.Color(tab.color)).
-					Render(label))
-			} else {
-				parts = append(parts, activeStyle.Render(label))
-			}
-		} else {
-			parts = append(parts, dimStyle.Render(label))
-		}
-	}
-
-	return strings.Join(parts, "  ")
+		Background(lipgloss.Color(m.config.Colors.ProjectColor)).
+		Padding(0, 1).
+		Render(title)
 }
 
 func loadTasksCmd(cfg *configpkg.Config, project string) tea.Cmd {
@@ -1943,7 +1837,7 @@ func main() {
 			}
 			return false
 		})
-		tasks, _, _ = task.Partition(tasks, config)
+		tasks, _ = task.Partition(tasks, config)
 		printTasksPlain(config, tasks)
 	case "projects":
 		summary, err := task.SummarizeProjects(config)
@@ -2229,10 +2123,7 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 		return false
 	})
 	tasks = groupAndFilter(tasks, config)
-
-	// Partition routines — initial load always shows work view
-	work, _, _ := task.Partition(tasks, config)
-	tasks = work
+	tasks, _ = task.Partition(tasks, config)
 
 	projectColWidth := calculateProjectColWidth(tasks)
 	keywordColWidth := calculateKeywordColWidth(tasks)
@@ -2302,10 +2193,6 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 			key.NewBinding(
 				key.WithKeys("o"),
 				key.WithHelp("o", "clock out"),
-			),
-			key.NewBinding(
-				key.WithKeys("tab"),
-				key.WithHelp("tab/1/2", "switch view"),
 			),
 		}
 	}
@@ -2388,10 +2275,6 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 				key.WithKeys("q"),
 				key.WithHelp("q", "quit"),
 			),
-			key.NewBinding(
-				key.WithKeys("tab"),
-				key.WithHelp("tab/1/2", "switch view (tasks/containers)"),
-			),
 		}
 	}
 
@@ -2437,7 +2320,7 @@ func printTasksPlain(config *configpkg.Config, tasks []*task.Task) {
 	for _, t := range tasks {
 		var titleStyle lipgloss.Style
 		switch t.Status(config) {
-		case task.Active, task.InProgress, task.Someday, task.Container:
+		case task.Active, task.InProgress, task.Someday:
 			titleStyle = taskColor
 		default:
 			titleStyle = completedTaskColor

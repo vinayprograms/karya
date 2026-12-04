@@ -219,6 +219,10 @@ With completed tasks hidden, the TUI task list also hides completed subtasks at 
 
 You can toggle between modes in the interactive TUI using the `s` and `u` keys.
 
+### Migrating from container tasks
+
+Use a `TODO` with indented subtasks for finishable work, or a project for ongoing work. Karya no longer recognizes `CONTAINER` or `EPIC` by default and no longer has a Containers tab. You can remove the old `todo.containers`, `colors.container`, and `jira.hierarchy_levels` configuration entries. Jira issues use the configured status mapping regardless of issue type.
+
 ## Tips
 
 - Use the verbose flag (`-v`) to see which zettel contains each task

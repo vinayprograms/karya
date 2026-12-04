@@ -25,7 +25,6 @@ func createTestConfig() *config.Config {
 			Someday: []string{
 				"SOMEDAY", "MAYBE", "LATER", "WISHLIST",
 			},
-			Containers: []string{"CONTAINER", "EPIC"},
 			Events: []string{
 				"REMINDER", "MEETING",
 			},
@@ -171,7 +170,7 @@ func TestPartition(t *testing.T) {
 		{Keyword: "REMINDER", Title: "reminder no date"},
 	}
 
-	work, events, _ := Partition(tasks, cfg)
+	work, events := Partition(tasks, cfg)
 
 	if len(work) != 2 {
 		t.Errorf("expected 2 work tasks, got %d", len(work))
@@ -205,7 +204,7 @@ func TestPartition_EmptyConfig(t *testing.T) {
 		{Keyword: "REMINDER", Title: "recurring", ScheduledAt: "2026-08-10+1d"},
 	}
 
-	work, events, _ := Partition(tasks, cfg)
+	work, events := Partition(tasks, cfg)
 
 	if len(work) != 2 {
 		t.Errorf("expected all tasks as work when events config empty, got %d", len(work))
@@ -394,7 +393,6 @@ func TestTaskPriority(t *testing.T) {
 	activeTask := &Task{Keyword: "TODO"}
 	inProgressTask := &Task{Keyword: "DOING"}
 	somedayTask := &Task{Keyword: "SOMEDAY"}
-	containerTask := &Task{Keyword: "CONTAINER"}
 	completedTask := &Task{Keyword: "DONE"}
 
 	tests := []struct {
@@ -405,8 +403,8 @@ func TestTaskPriority(t *testing.T) {
 		{"in-progress task has highest priority", inProgressTask, 1},
 		{"active task has second priority", activeTask, 2},
 		{"someday task has third priority", somedayTask, 3},
-		{"container task has fourth priority", containerTask, 4},
-		{"completed task has lowest priority", completedTask, 5},
+		{"completed task has lowest work priority", completedTask, 4},
+		{"unknown status sorts last", &Task{Keyword: "UNKNOWN"}, 5},
 	}
 
 	for _, tt := range tests {
@@ -618,8 +616,11 @@ func TestGetAllKeywords(t *testing.T) {
 	if len(keywords["Someday"]) != 4 {
 		t.Errorf("Expected 4 someday keywords, got %d", len(keywords["Someday"]))
 	}
-	if len(keywords["Containers"]) != 2 {
-		t.Errorf("Expected 2 container keywords, got %d", len(keywords["Containers"]))
+	if len(keywords["Events"]) != 2 {
+		t.Errorf("Expected 2 event keywords, got %d", len(keywords["Events"]))
+	}
+	if len(keywords) != 5 {
+		t.Errorf("Expected 5 keyword categories, got %d", len(keywords))
 	}
 }
 
@@ -629,7 +630,7 @@ func TestGetAllKeywordsFlat(t *testing.T) {
 	entries := GetAllKeywordsFlat(cfg)
 
 	// Should have all keywords
-	expectedTotal := 4 + 5 + 6 + 4 + 2 // Active + InProgress + Completed + Someday
+	expectedTotal := 4 + 5 + 6 + 4 // Active + InProgress + Completed + Someday
 	if len(entries) != expectedTotal {
 		t.Errorf("Expected %d keyword entries, got %d", expectedTotal, len(entries))
 	}

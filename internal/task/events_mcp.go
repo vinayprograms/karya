@@ -25,7 +25,7 @@ func (s *MCPServer) events(ctx context.Context, req *mcp.CallToolRequest, args E
 	if err != nil {
 		return nil, EventResult{}, err
 	}
-	_, events, _ := Partition(tasks, s.config)
+	_, events := Partition(tasks, s.config)
 	if args.Filter != "" {
 		events = FilterTasks(events, args.Filter)
 	}

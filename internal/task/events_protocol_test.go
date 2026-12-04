@@ -30,8 +30,13 @@ func TestEventProtocol(t *testing.T) {
 	found := map[string]bool{}
 	for _, tool := range tools.Tools {
 		found[tool.Name] = true
-		if strings.Contains(fmt.Sprint(tool.InputSchema), "show_routines") {
-			t.Fatalf("obsolete routine schema: %s", tool.Name)
+		for _, key := range []string{"show_routines", "show_containers"} {
+			if strings.Contains(fmt.Sprint(tool.InputSchema), key) {
+				t.Errorf("%s advertises obsolete input %s", tool.Name, key)
+			}
+		}
+		if strings.Contains(fmt.Sprint(tool.OutputSchema), "container_count") {
+			t.Errorf("%s advertises obsolete container count", tool.Name)
 		}
 	}
 	for _, name := range []string{"list_events", "schedule_event", "refresh_events"} {
@@ -39,13 +44,26 @@ func TestEventProtocol(t *testing.T) {
 			t.Fatalf("missing tool %s", name)
 		}
 	}
-	for _, name := range []string{"list_events", "refresh_events", "list_tasks"} {
-		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
+	for _, tc := range []struct {
+		name   string
+		args   map[string]any
+		want   string
+		absent string
+	}{
+		{name: "list_events", want: "launch", absent: "work"},
+		{name: "list_tasks", want: "work", absent: "launch"},
+		{name: "filter_tasks", args: map[string]any{"filter": ""}, want: "work", absent: "launch"},
+		{name: "count_tasks", want: "count:1", absent: "container"},
+		{name: "get_keywords", want: "Events", absent: "Containers"},
+		{name: "refresh_events"},
+	} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
 		if err != nil || result.IsError {
-			t.Fatalf("%s: %+v, %v", name, result, err)
+			t.Fatalf("%s: %+v, %v", tc.name, result, err)
 		}
-		if name == "list_events" && !strings.Contains(fmt.Sprint(result.StructuredContent), "launch") {
-			t.Fatalf("missing event: %+v", result)
+		content := fmt.Sprint(result.StructuredContent)
+		if !strings.Contains(content, tc.want) || (tc.absent != "" && strings.Contains(content, tc.absent)) {
+			t.Errorf("%s: got %s; want %q and not %q", tc.name, content, tc.want, tc.absent)
 		}
 	}
 }

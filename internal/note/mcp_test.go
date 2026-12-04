@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vinayprograms/karya/internal/config"
@@ -37,6 +38,24 @@ func setupTestMCP(t *testing.T) (*MCPServer, string, func()) {
 	}
 
 	return server, tmpDir, cleanup
+}
+
+func TestAddTaskRejectsNonWorkKeywords(t *testing.T) {
+	server, _, cleanup := setupTestMCP(t)
+	defer cleanup()
+	server.config.Todo.Events = []string{"EVENT"}
+
+	for _, keyword := range []string{"EPIC", "EVENT"} {
+		_, result, err := server.addTask(t.Context(), nil, AddTaskArgs{
+			Project: "project", NoteID: "note", Title: "item", Keyword: keyword,
+		})
+		if err != nil || result.Success || !strings.Contains(result.Message, "invalid keyword '"+keyword+"'") {
+			t.Errorf("add task with %q: %+v, %v", keyword, result, err)
+		}
+		if _, ok := result.ValidKeywords["Containers"]; ok {
+			t.Errorf("add task advertises removed container keywords: %v", result.ValidKeywords)
+		}
+	}
 }
 
 func TestGetLines_ByPattern(t *testing.T) {

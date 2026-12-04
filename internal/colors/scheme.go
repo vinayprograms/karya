@@ -14,7 +14,6 @@ type Scheme struct {
 	InProgress     lipgloss.Style
 	Completed      lipgloss.Style
 	Someday        lipgloss.Style
-	Container      lipgloss.Style
 	Task           lipgloss.Style
 	CompletedTask  lipgloss.Style
 	Tag            lipgloss.Style
@@ -55,7 +54,6 @@ func Styles(cfg *config.Config) Scheme {
 		InProgress:     fg(c.InProgressColor),
 		Completed:      fg(c.CompletedColor),
 		Someday:        fg(c.SomedayColor),
-		Container:      fg(c.ContainerColor),
 		Task:           fg(c.TaskColor),
 		CompletedTask:  fg(c.CompletedTaskColor),
 		Tag:            fgbg(c.TagColor, c.TagBgColor),

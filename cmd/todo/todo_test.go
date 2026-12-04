@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/vinayprograms/karya/internal/config"
 	"github.com/vinayprograms/karya/internal/task"
 )
@@ -231,6 +234,38 @@ func TestListTasks(t *testing.T) {
 	}
 	if len(tasks) != 0 {
 		t.Errorf("Expected 0 tasks, got %d", len(tasks))
+	}
+}
+
+func TestTaskListTitleFollowsStructuredMode(t *testing.T) {
+	cfg := createTestConfig()
+	l := list.New(nil, list.NewDefaultDelegate(), 80, 24)
+	l.SetShowTitle(false)
+	m := model{config: cfg, list: l}
+
+	checkTitle := func(want string) {
+		t.Helper()
+		title, _, _ := strings.Cut(m.View(), "\n")
+		if got := strings.TrimSpace(ansi.Strip(title)); got != want {
+			t.Errorf("task list title = %q, want %q", got, want)
+		}
+	}
+
+	checkTitle("Tasks (All)")
+	for _, step := range []struct {
+		key        rune
+		structured bool
+		title      string
+	}{
+		{'s', true, "Tasks (Zettelkasten)"},
+		{'u', false, "Tasks (All)"},
+	} {
+		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{step.key}})
+		m = updated.(model)
+		if cmd == nil || cfg.Todo.Structured != step.structured {
+			t.Fatalf("%c did not switch mode and request a reload", step.key)
+		}
+		checkTitle(step.title)
 	}
 }
 

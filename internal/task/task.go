@@ -52,7 +52,6 @@ const (
 	Someday
 	Completed
 	Events
-	Container
 )
 
 // String returns the wire/display name of the status.
@@ -64,8 +63,6 @@ func (s Status) String() string {
 		return "active"
 	case Someday:
 		return "someday"
-	case Container:
-		return "container"
 	case Events:
 		return "events"
 	case Completed:
@@ -90,8 +87,6 @@ func KeywordStatus(c *config.Config, keyword string) Status {
 		return Active
 	case slices.Contains(c.Todo.Someday, keyword):
 		return Someday
-	case slices.Contains(c.Todo.Containers, keyword):
-		return Container
 	case slices.Contains(c.Todo.Completed, keyword):
 		return Completed
 	}
@@ -127,16 +122,11 @@ func (t *Task) Event(c *config.Config) bool {
 	return t != nil && c != nil && slices.Contains(c.Todo.Events, t.Keyword)
 }
 
-func (t *Task) IsContainer(c *config.Config) bool {
-	return t != nil && c != nil && !t.Event(c) && slices.Contains(c.Todo.Containers, t.Keyword)
-}
-
-func Partition(tasks []*Task, c *config.Config) (work, events, containers []*Task) {
+// Partition separates work tasks from events.
+func Partition(tasks []*Task, c *config.Config) (work, events []*Task) {
 	for _, item := range tasks {
 		if item.Event(c) {
 			events = append(events, item)
-		} else if item.IsContainer(c) {
-			containers = append(containers, item)
 		} else {
 			work = append(work, item)
 		}
@@ -146,7 +136,7 @@ func Partition(tasks []*Task, c *config.Config) (work, events, containers []*Tas
 
 // Priority returns the sorting priority of the task
 // Lower numbers indicate higher priority
-// 1 = In Progress, 2 = Active, 3 = Someday, 4 = Container, 5 = Completed
+// 1 = In Progress, 2 = Active, 3 = Someday, 4 = Completed
 func (t *Task) Priority(c *config.Config) int {
 	switch t.Status(c) {
 	case InProgress:
@@ -155,13 +145,11 @@ func (t *Task) Priority(c *config.Config) int {
 		return 2
 	case Someday:
 		return 3
-	case Container:
-		return 4
 	case Completed:
-		return 5
+		return 4
 	}
 	// Unknown status gets lowest priority
-	return 6
+	return 5
 }
 
 // FindFiles finds README.md files in project directories (structured mode)
@@ -469,11 +457,6 @@ func isValidKeyword(c *config.Config, keyword string) bool {
 		}
 	}
 	for _, kw := range c.Todo.Someday {
-		if keyword == kw {
-			return true
-		}
-	}
-	for _, kw := range c.Todo.Containers {
 		if keyword == kw {
 			return true
 		}
@@ -1091,7 +1074,6 @@ func GetAllKeywords(c *config.Config) map[string][]string {
 		"Completed":  c.Todo.Completed,
 		"Someday":    c.Todo.Someday,
 		"Events":     c.Todo.Events,
-		"Containers": c.Todo.Containers,
 	}
 }
 
@@ -1127,9 +1109,6 @@ func GetAllKeywordsFlat(c *config.Config) []KeywordEntry {
 			continue
 		}
 		entries = append(entries, KeywordEntry{Keyword: kw, Category: "Someday"})
-	}
-	for _, kw := range c.Todo.Containers {
-		entries = append(entries, KeywordEntry{Keyword: kw, Category: "Containers"})
 	}
 
 	return entries

@@ -69,10 +69,6 @@ func Print(cfg *config.Config) error {
 	for _, kw := range cfg.Todo.Someday {
 		categoryMap[kw] = "someday"
 	}
-	for _, kw := range cfg.Todo.Containers {
-		categoryMap[kw] = "container"
-	}
-
 	for _, kw := range cfg.Todo.Events {
 		categoryMap[kw] = "events"
 	}
@@ -83,7 +79,6 @@ func Print(cfg *config.Config) error {
 		"inprogress": normalizeHex(c.InProgressColor),
 		"completed":  normalizeHex(c.CompletedColor),
 		"someday":    normalizeHex(c.SomedayColor),
-		"container":  normalizeHex(c.ContainerColor),
 	}
 
 	for kw, cat := range categoryMap {

@@ -55,7 +55,6 @@ type colorScheme struct {
 	inProgress  lipgloss.Style
 	completed   lipgloss.Style
 	someday     lipgloss.Style
-	container   lipgloss.Style
 	taskText    lipgloss.Style
 	tag         lipgloss.Style
 	specialTag  lipgloss.Style
@@ -80,7 +79,6 @@ func initColors(cfg *config.Config) {
 		inProgress:  s.InProgress,
 		completed:   s.Completed,
 		someday:     s.Someday,
-		container:   s.Container,
 		taskText:    s.Task,
 		tag:         s.Tag,
 		specialTag:  s.SpecialTag,
@@ -974,8 +972,6 @@ func keywordStyle(st task.Status) lipgloss.Style {
 		return colors.active
 	case task.Someday:
 		return colors.someday
-	case task.Container:
-		return colors.container
 	case task.Events:
 		return colors.events
 	}

@@ -16,9 +16,8 @@ import (
 // MCP Tool Input/Output types
 
 type ListTasksArgs struct {
-	Project        string `json:"project,omitempty" jsonschema:"project name to filter tasks (optional, empty for all projects)"`
-	ShowCompleted  bool   `json:"show_completed,omitempty" jsonschema:"whether to include completed tasks (default: false)"`
-	ShowContainers bool   `json:"show_containers,omitempty" jsonschema:"when true, return only container tasks (epics, initiatives) instead of work tasks"`
+	Project       string `json:"project,omitempty" jsonschema:"project name to filter tasks (optional, empty for all projects)"`
+	ShowCompleted bool   `json:"show_completed,omitempty" jsonschema:"whether to include completed tasks (default: false)"`
 }
 
 type ListTasksResult struct {
@@ -76,10 +75,9 @@ type SearchResultInfo struct {
 }
 
 type FilterTasksArgs struct {
-	Filter         string `json:"filter" jsonschema:"filter expression (e.g., '>> alice' for assignee, '#urgent' for tag, '@2025-01-15' for date)"`
-	Project        string `json:"project,omitempty" jsonschema:"optional project name to limit filter"`
-	ShowCompleted  bool   `json:"show_completed,omitempty" jsonschema:"whether to include completed tasks (default: false)"`
-	ShowContainers bool   `json:"show_containers,omitempty" jsonschema:"when true, filter only container tasks instead of work tasks"`
+	Filter        string `json:"filter" jsonschema:"filter expression (e.g., '>> alice' for assignee, '#urgent' for tag, '@2025-01-15' for date)"`
+	Project       string `json:"project,omitempty" jsonschema:"optional project name to limit filter"`
+	ShowCompleted bool   `json:"show_completed,omitempty" jsonschema:"whether to include completed tasks (default: false)"`
 }
 
 type FilterTasksResult struct {
@@ -98,7 +96,7 @@ type UpdateTaskStatusArgs struct {
 type UpdateTaskStatusResult struct {
 	Message       string              `json:"message" jsonschema:"status message"`
 	Success       bool                `json:"success" jsonschema:"whether the update succeeded"`
-	ValidKeywords map[string][]string `json:"valid_keywords" jsonschema:"valid keywords grouped by category (Active, InProgress, Completed, Someday, Containers)"`
+	ValidKeywords map[string][]string `json:"valid_keywords" jsonschema:"valid keywords grouped by category (Active, InProgress, Completed, Someday, Events)"`
 }
 
 type GetProjectsArgs struct{}
@@ -116,7 +114,7 @@ type ProjectInfo struct {
 type GetKeywordsArgs struct{}
 
 type GetKeywordsResult struct {
-	Keywords   map[string][]string `json:"keywords" jsonschema:"keywords grouped by category (Active, InProgress, Completed, Someday, Containers)"`
+	Keywords   map[string][]string `json:"keywords" jsonschema:"keywords grouped by category (Active, InProgress, Completed, Someday, Events)"`
 	Categories []string            `json:"categories" jsonschema:"list of category names"`
 }
 
@@ -126,9 +124,8 @@ type CountTasksArgs struct {
 }
 
 type CountTasksResult struct {
-	Count          int            `json:"count" jsonschema:"total number of work tasks (excludes events and containers)"`
-	ContainerCount int            `json:"container_count" jsonschema:"number of container tasks (epics, initiatives)"`
-	ByStatus       map[string]int `json:"by_status" jsonschema:"count of tasks by status category"`
+	Count    int            `json:"count" jsonschema:"total number of work tasks (excludes events)"`
+	ByStatus map[string]int `json:"by_status" jsonschema:"count of tasks by status category"`
 }
 
 type GetTaskByIDArgs struct {
@@ -315,7 +312,7 @@ func (s *MCPServer) registerTools() {
 	// List tasks
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "list_tasks",
-		Description: "PREFERRED: View all your tasks across projects, intelligently sorted by priority (in_progress > active > someday > container > completed). Use this as your primary task dashboard. Filter by project for focused work.",
+		Description: "PREFERRED: View all your tasks across projects, intelligently sorted by priority (in_progress > active > someday > completed). Use this as your primary task dashboard. Filter by project for focused work.",
 	}, s.listTasks)
 
 	// Get task
@@ -351,7 +348,7 @@ func (s *MCPServer) registerTools() {
 	// Get keywords
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "get_keywords",
-		Description: "PREFERRED: Discover all valid task status keywords organized by category (Active, InProgress, Completed, Someday, Containers). Essential before updating task status to know valid transitions.",
+		Description: "PREFERRED: Discover all valid task status keywords organized by category (Active, InProgress, Completed, Someday, Events). Essential before updating task status to know valid transitions.",
 	}, s.getKeywords)
 
 	// Count tasks
@@ -452,13 +449,8 @@ func (s *MCPServer) listTasks(ctx context.Context, req *mcp.CallToolRequest, arg
 	// Detect circular dependencies
 	DetectCycles(tasks)
 
-	// Partition routines and containers from work tasks
-	work, _, containers := Partition(tasks, s.config)
-	if args.ShowContainers {
-		tasks = containers
-	} else {
-		tasks = work
-	}
+	// Exclude events from the work task list.
+	tasks, _ = Partition(tasks, s.config)
 
 	// Sort by priority
 	SortByPriority(tasks, s.config)
@@ -537,13 +529,8 @@ func (s *MCPServer) filterTasks(ctx context.Context, req *mcp.CallToolRequest, a
 	// Detect circular dependencies before filtering
 	DetectCycles(tasks)
 
-	// Partition routines and containers from work tasks before applying filter
-	work, _, containers := Partition(tasks, s.config)
-	if args.ShowContainers {
-		tasks = containers
-	} else {
-		tasks = work
-	}
+	// Exclude events before filtering work tasks.
+	tasks, _ = Partition(tasks, s.config)
 
 	filtered := FilterTasks(tasks, args.Filter)
 
@@ -697,7 +684,7 @@ func (s *MCPServer) getKeywords(ctx context.Context, req *mcp.CallToolRequest, a
 
 	return nil, GetKeywordsResult{
 		Keywords:   keywords,
-		Categories: []string{"Active", "InProgress", "Completed", "Someday", "Containers", "Events"},
+		Categories: []string{"Active", "InProgress", "Completed", "Someday", "Events"},
 	}, nil
 }
 
@@ -707,14 +694,13 @@ func (s *MCPServer) countTasks(ctx context.Context, req *mcp.CallToolRequest, ar
 		return nil, CountTasksResult{}, fmt.Errorf("failed to list tasks: %w", err)
 	}
 
-	// Partition into work, routines, and containers
-	work, _, containers := Partition(tasks, s.config)
+	// Exclude events from the work task count.
+	work, _ := Partition(tasks, s.config)
 
 	byStatus := map[string]int{
 		"active":      0,
 		"in_progress": 0,
 		"someday":     0,
-		"container":   0,
 		"completed":   0,
 	}
 
@@ -725,9 +711,8 @@ func (s *MCPServer) countTasks(ctx context.Context, req *mcp.CallToolRequest, ar
 	}
 
 	return nil, CountTasksResult{
-		Count:          len(work),
-		ContainerCount: len(containers),
-		ByStatus:       byStatus,
+		Count:    len(work),
+		ByStatus: byStatus,
 	}, nil
 }
 

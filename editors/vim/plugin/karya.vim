@@ -6,6 +6,8 @@ if exists('g:loaded_karya')
 endif
 let g:loaded_karya = 1
 
+let s:task_categories = ['active', 'inprogress', 'completed', 'someday']
+
 " Nearest 256-color index for a hex color
 function! s:HexTo256(hex) abort
   let r = str2nr(a:hex[1:2], 16)
@@ -84,7 +86,7 @@ endfunction
 
 function! s:KaryaSyntax() abort
   " Clear syntax state so we re-apply from scratch
-  silent! syn clear karyaActive karyaInprogress karyaCompleted karyaSomeday karyaContainer karyaEvents
+  silent! syn clear karyaActive karyaInprogress karyaCompleted karyaSomeday karyaEvents
   silent! syn clear karyaCompletedLine karyaAssignee karyaScheduled karyaDue
   silent! syn clear karyaClock karyaLog karyaJira karyaTag karyaSpecialTag
 
@@ -96,7 +98,7 @@ function! s:KaryaSyntax() abort
   " re-invoke `todo colors` — colors don't change while editing.
   let s:karya_data = data
 
-  let keywords_by_cat = {'active': [], 'inprogress': [], 'completed': [], 'someday': [], 'container': [], 'events': []}
+  let keywords_by_cat = {'active': [], 'inprogress': [], 'completed': [], 'someday': [], 'events': []}
   let color_by_cat = {}
 
   for [kw, info] in items(data.keywords)
@@ -111,7 +113,7 @@ function! s:KaryaSyntax() abort
 
   let completed_hi = has_key(color_by_cat, 'completed') ? s:ColorToHighlight(color_by_cat['completed']) : ''
 
-  for category in ['active', 'inprogress', 'completed', 'someday', 'container', 'events']
+  for category in s:task_categories + ['events']
     let kws = keywords_by_cat[category]
     if empty(kws)
       continue
@@ -284,7 +286,7 @@ function! s:ParseTaskLine(line) abort
   endif
   let stripped = substitute(a:line, '^\s*[-*+]\?\s*', '', '')
   for [kw, info] in items(s:karya_data.keywords)
-    if info.category ==# 'events'
+    if index(s:task_categories, info.category) < 0
       continue
     endif
     if stripped =~# '^\V' . kw . '\m:\s'
@@ -365,8 +367,7 @@ function! s:KaryaTransition() abort
 
   " Build flat keyword list (all keywords, sorted by category)
   let s:tp_all_keywords = []
-  let categories = ['active', 'inprogress', 'completed', 'someday', 'container']
-  for cat in categories
+  for cat in s:task_categories
     let kws = []
     for [kw, info] in items(s:karya_data.keywords)
       if info.category == cat
