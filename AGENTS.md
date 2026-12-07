@@ -9,7 +9,7 @@ make build            # builds all cmd/* into bin/
 go test ./...         # full test suite (fast, no external deps)
 go test ./internal/task/   # focused package tests
 make install          # go install all commands
-make install-plugins  # symlink vim plugin into ~/.vim/pack
+make install-plugins  # symlink plugin into the detected Vim or Neovim package directory
 ```
 
 No lint config in repo; standard `go vet`/`gofmt` apply.

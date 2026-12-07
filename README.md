@@ -49,6 +49,12 @@ go install github.com/vinayprograms/karya/cmd/...@latest
 
 Binaries will be installed to `$GOPATH/bin` (typically `$HOME/go/bin`).
 
+### Install the Vim or Neovim Plugin
+
+Run `make install-plugins` from the checkout. The installer uses the first available Vim or Neovim specified by `VISUAL` or `EDITOR`; otherwise it tries Neovim, then Vim. It creates the package directory and symlinks the bundled plugin, so keep the checkout in place.
+
+Vim uses `~/.vim/pack/plugins/start`. Neovim uses `${XDG_DATA_HOME:-$HOME/.local/share}/${NVIM_APPNAME:-nvim}/site/pack/plugins/start`.
+
 ## Configuration
 
 Karya uses a TOML configuration file located at `~/.config/karya/config.toml`.
