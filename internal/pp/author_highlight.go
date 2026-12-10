@@ -1,6 +1,7 @@
 package pp
 
 import (
+	"fmt"
 	"github.com/vinayprograms/karya/internal/config"
 	"github.com/vinayprograms/karya/internal/task"
 	"regexp"
@@ -91,4 +92,23 @@ func highlightAuthor(c *config.Config, source string, today time.Time) (out []au
 		out = appendMarkdown(out, line[at:])
 	}
 	return out
+}
+
+func (a *authorService) AuthorTheme() string {
+	c := a.cfg.Colors
+	var light, dark strings.Builder
+	for _, p := range [][2]string{{"assignee", c.AssigneeColor}, {"tag", c.TagColor}, {"special", c.SpecialTagColor}, {"date", c.DateColor}, {"past", c.PastDateColor}, {"current", c.TodayDateColor}, {"history", c.CompletedColor}} {
+		if p[1] == "" {
+			continue
+		}
+		l, d := themeColor(p[1])
+		fmt.Fprintf(&light, ".%s{color:%s}", p[0], l)
+		fmt.Fprintf(&dark, ".%s{color:%s}", p[0], d)
+	}
+	if c.AssigneeBgColor != "" {
+		l, d := themeColor(c.AssigneeBgColor)
+		fmt.Fprintf(&light, ".assignee{background-color:%s;color:white}", l)
+		fmt.Fprintf(&dark, ".assignee{background-color:%s;color:#16191d}", d)
+	}
+	return light.String() + "@media(prefers-color-scheme:dark){" + dark.String() + "}"
 }

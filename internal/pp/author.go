@@ -43,6 +43,9 @@ func RegisterAuthorRoutes(mux *http.ServeMux, backend AuthorBackend) {
 		b, _ := authorFiles.ReadFile("static/author.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write(b)
+		if t, ok := backend.(interface{ AuthorTheme() string }); ok {
+			_, _ = w.Write([]byte(t.AuthorTheme()))
+		}
 	})
 	const collection = "/projects/{p}/zettels"
 	const doc = collection + "/{z}"

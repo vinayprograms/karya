@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"github.com/vinayprograms/karya/internal/config"
 	"github.com/vinayprograms/karya/internal/pp/store"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
@@ -123,5 +124,15 @@ func TestAuthorContract(t *testing.T) {
 	_, n, _ = a.SubmitAuthor(r, "save-task")
 	if n != 422 {
 		t.Fatal(n)
+	}
+
+	cfg.Colors.AssigneeColor = "3"
+	cfg.Colors.AssigneeBgColor = "#ffffff"
+	mux := http.NewServeMux()
+	RegisterAuthorRoutes(mux, a)
+	cw := httptest.NewRecorder()
+	mux.ServeHTTP(cw, httptest.NewRequest("GET", "/static/author.css", nil))
+	if !strings.Contains(cw.Body.String(), ".assignee{background-color:") {
+		t.Fatal("missing mapped assignment palette")
 	}
 }
