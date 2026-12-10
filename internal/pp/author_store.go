@@ -33,7 +33,7 @@ func NewAuthorBackend(db AuthorStorage, c *config.Config) AuthorBackend {
 
 // AuthorTaskID binds a read-view action to this exact line and revision (line is 1-based, without LF).
 func AuthorTaskID(z, revision string, line int, raw string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s", z, revision, line, raw))))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s", z, revision, line, strings.TrimSuffix(raw, "\r")))))
 }
 func authorFailure(f AuthorForm, e error) (AuthorForm, int) {
 	n := 500
@@ -123,7 +123,7 @@ func (a *authorService) OpenAuthor(r *http.Request, op string) (AuthorForm, int)
 			clear(a.tickets)
 		}
 		f.Nonce = random()
-		a.tickets[r.PathValue("p")+":"+f.Nonce] = ""
+		a.tickets[f.CSRF+":"+r.PathValue("p")+":"+f.Nonce] = ""
 	}
 	return f, n
 }
@@ -148,7 +148,7 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 	if f.Create {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		key := p + ":" + f.Nonce
+		key := f.CSRF + ":" + p + ":" + f.Nonce
 		dest, ok := a.tickets[key]
 		if !ok {
 			f.Error = "Creation form expired; open a fresh form."
@@ -191,6 +191,7 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 			e = store.ErrTooLarge
 		} else if strings.HasPrefix(op, "preview") {
 			f.ShowPreview = true
+			_, f.Blocks, _ = (&storeReader{cfg: a.cfg}).parse(PlannerRef{}, store.Document{Bytes: []byte(b)}, time.Time{}, time.Time{})
 			return f, 200, ""
 		} else {
 			result, e = a.db.Replace(p, z, f.Revision, []byte(b))
