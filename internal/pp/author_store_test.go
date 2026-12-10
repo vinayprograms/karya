@@ -30,6 +30,33 @@ func (m *authorMemory) CreateZettel(_, title string) (store.Result, error) {
 	m.writes++
 	return store.Result{FileID: "created"}, m.err
 }
+func TestProgramSchedulingEditor(t *testing.T) {
+	cfg := new(config.Config)
+	cfg.Todo.Active = []string{"TODO"}
+	before := "TODO: one @s:2026-03-01 @d:2026-05-01 #release"
+	m := &authorMemory{Document: store.Document{Bytes: []byte(before), Revision: "rev"}}
+	a := NewAuthorBackend(m, cfg)
+	r := httptest.NewRequest("GET", "/?from=program", nil)
+	r.SetPathValue("p", "p")
+	r.SetPathValue("z", "z")
+	r.SetPathValue("t", AuthorTaskID("z", "rev", 1, before))
+	f, status := a.OpenAuthor(r, "edit-task")
+	if status != 200 || f.ScheduledStart != "2026-03-01" || f.ChangeScheduled || f.ProgramURL != "/projects/p?view=program" || !strings.HasSuffix(f.Preview, "?from=program") || m.writes != 0 {
+		t.Fatalf("open: %+v, status %d, writes %d", f, status, m.writes)
+	}
+	r.Method = "POST"
+	r.PostForm = url.Values{"revision": {"rev"}, "title": {f.Title}, "status": {f.Status}, "change_scheduled": {"1"}, "scheduled_start": {"2026-04-01"}}
+	want := strings.Replace(before, "2026-03-01", "2026-04-01", 1)
+	preview, status, _ := a.SubmitAuthor(r, "preview-task")
+	if status != 200 || preview.Draft != want || m.writes != 0 {
+		t.Fatalf("preview: %+v, writes %d", preview, m.writes)
+	}
+	_, status, dest := a.SubmitAuthor(r, "save-task")
+	if status != 303 || dest != f.ProgramURL || string(m.Bytes) != want || m.writes != 1 {
+		t.Fatalf("save: %d %q %q", status, dest, m.Bytes)
+	}
+}
+
 func TestAuthorStore(t *testing.T) {
 	cfg := new(config.Config)
 	cfg.Todo.Active = []string{"TODO"}
