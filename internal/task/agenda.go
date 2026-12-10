@@ -104,10 +104,7 @@ func QueryAgenda(c *config.Config, start, end time.Time, includeOverdue bool) ([
 		if t.Event(c) || (t.ScheduledAt == "" && t.DueAt == "") {
 			continue
 		}
-		dateField := t.ScheduledAt
-		if scheduled, err := ParseSchedule(dateField); dateField == "" || (err == nil && scheduled.EndDate != nil) {
-			dateField = t.DueAt
-		}
+		dateField, _ := recurrenceField(t)
 		sched, err := ParseSchedule(dateField)
 		if err != nil || sched.Recurrence == nil {
 			continue

@@ -341,6 +341,18 @@ func (s *Schedule) ExpandOccurrences(rangeStart, rangeEnd time.Time) []time.Time
 	return occurrences
 }
 
+// recurrenceField keeps the legacy scheduled-first precedence, except that an
+// all-day window has no recurrence state and must not hide a due repeater.
+func recurrenceField(t *Task) (string, bool) {
+	if t.ScheduledAt != "" {
+		s, err := ParseSchedule(t.ScheduledAt)
+		if err != nil || s.EndDate == nil {
+			return t.ScheduledAt, true
+		}
+	}
+	return t.DueAt, false
+}
+
 // CompleteRecurringTask handles advancing a recurring task's date on completion.
 // Returns advanced=true if the task was recurring and the date was advanced.
 // If not recurring, returns false and the caller should proceed with normal completion.
@@ -350,12 +362,7 @@ func CompleteRecurringTask(t *Task, c *config.Config, targetKeyword string) (adv
 		return false, fmt.Errorf("events do not have completion states")
 	}
 	// Try scheduled date first, then due date
-	dateField := t.ScheduledAt
-	isScheduled := true
-	if scheduled, err := ParseSchedule(dateField); dateField == "" || (err == nil && scheduled.EndDate != nil) {
-		dateField = t.DueAt
-		isScheduled = false
-	}
+	dateField, isScheduled := recurrenceField(t)
 	if dateField == "" {
 		return false, nil
 	}

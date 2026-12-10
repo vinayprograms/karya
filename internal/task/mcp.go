@@ -297,13 +297,15 @@ func (s *MCPServer) doJiraSync(ctx context.Context) {
 }
 
 func (s *MCPServer) registerTools() {
+	mcp.AddTool(s.server, &mcp.Tool{Name: "get_agenda", Description: "List agenda occurrences between inclusive local ISO days. Source tokens retain the original work or delivery window."}, s.agenda)
+
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "list_events",
 		Description: "List one-off and recurring events separately from work tasks; optionally filter by project, title, tags or dates.",
 	}, s.events)
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "schedule_event",
-		Description: "Update or remove an event's scheduled and due dates without task status transitions or logbook entries. Match by exact title or raw_title.",
+		Description: "Set an event's scheduled or due field to a point or inclusive YYYY-MM-DD..YYYY-MM-DD window, or remove it, without task status transitions or logbook entries. Match by exact title or raw_title.",
 	}, s.reschedule)
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "refresh_events",

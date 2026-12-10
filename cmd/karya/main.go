@@ -154,7 +154,9 @@ func taskToJSON(t *task.Task) taskJSON {
 		Description: t.Title,
 		Tags:        tags,
 		Date:        date,
-		DueDate:     dueDate, ScheduledAt: t.ScheduledAt, DueAt: t.DueAt,
+		DueDate:     dueDate,
+		ScheduledAt: t.ScheduledAt,
+		DueAt:       t.DueAt,
 		Assignee:    t.Assignee,
 		Priority:    t.Priority(cfg),
 		Children:    children,
@@ -285,12 +287,12 @@ func handleAgenda(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 
 	if startStr != "" {
-		if t, err := time.Parse("2006-01-02", startStr); err == nil {
+		if t, err := time.ParseInLocation(time.DateOnly, startStr, time.Local); err == nil {
 			start = t
 		}
 	}
 	if endStr != "" {
-		if t, err := time.Parse("2006-01-02", endStr); err == nil {
+		if t, err := time.ParseInLocation(time.DateOnly, endStr, time.Local); err == nil {
 			end = t
 		}
 	}
@@ -340,13 +342,15 @@ func handleAgenda(w http.ResponseWriter, r *http.Request) {
 					field = "due"
 				}
 			}
-			result = append(result, agendaItemJSON{SourceToken: source, DateField: field,
-				ID:    taskID(item.Task),
-				Title: item.Task.Title,
-				Date:  dateStr,
-				Start: startTime,
-				End:   endTime,
-				Type:  itemType,
+			result = append(result, agendaItemJSON{
+				SourceToken: source,
+				DateField:   field,
+				ID:          taskID(item.Task),
+				Title:       item.Task.Title,
+				Date:        dateStr,
+				Start:       startTime,
+				End:         endTime,
+				Type:        itemType,
 			})
 		}
 	}
