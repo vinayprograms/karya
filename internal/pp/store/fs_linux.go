@@ -167,7 +167,7 @@ func install(d *os.File, b []byte, mode os.FileMode, check func() error) (key, [
 func indexWrite(d *os.File, b []byte) error {
 	old, e := regular(d, "README.md")
 	missing := errors.Is(e, os.ErrNotExist)
-	mode := os.FileMode(0644)
+	mode := os.FileMode(0600)
 	if !missing {
 		if e != nil {
 			return ErrUnavailable

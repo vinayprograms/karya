@@ -21,6 +21,14 @@ func TestRebuildAndHints(t *testing.T) {
 	})
 	must(s.CreateZettel(p, "ok"))
 	idx := filepath.Join(r, "alpha", "notes", "README.md")
+	if mode := must(os.Stat(idx)).Mode().Perm(); mode != 0600 {
+		t.Fatalf("new index mode %o", mode)
+	}
+	ok(os.Chmod(idx, 0640))
+	ok(s.RebuildIndex(p))
+	if mode := must(os.Stat(idx)).Mode().Perm(); mode != 0640 {
+		t.Fatalf("existing index mode %o", mode)
+	}
 	ok(os.Remove(idx))
 	ok(os.Mkdir(idx, 0700))
 	expect(t, s.RebuildIndex(p), ErrUnavailable)
