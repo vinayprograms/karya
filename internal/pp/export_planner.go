@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vinayprograms/karya/internal/pp/store"
 	"github.com/vinayprograms/karya/internal/task"
 	"io/fs"
 	"net/http"
@@ -62,7 +63,17 @@ func selectExport(r *http.Request, reader PlannerReader, now time.Time, q url.Va
 	if q.Get("window") != "day" {
 		end = start.AddDate(0, 0, 6)
 	}
-	p, e := reader.Project(r.PathValue("p"), start, end)
+	var p PlannerProject
+	var e error
+	manifest := ""
+	if strict, ok := reader.(ExportPlannerReader); ok {
+		p, manifest, e = strict.ExportProject(r.Context(), r.PathValue("p"), start, end)
+	} else {
+		p, e = reader.Project(r.PathValue("p"), start, end)
+	}
+	if errors.Is(e, store.ErrTooLarge) {
+		return s, 413, e
+	}
 	if errors.Is(e, fs.ErrNotExist) {
 		return s, 404, e
 	}
@@ -82,6 +93,7 @@ func selectExport(r *http.Request, reader PlannerReader, now time.Time, q url.Va
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
 	enc.Encode(start.Format(time.DateOnly))
+	enc.Encode(manifest)
 	for i, item := range v.Rows {
 		t := item.PlannerTask
 		k := [2]string{t.Zettel.ID, t.ID}
