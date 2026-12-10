@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestPPQueries(t *testing.T) {
+	if ascii("K") {
+		t.Fatal("non-ASCII authority")
+	}
+	h := Guard("https://pp.test", http.NotFoundHandler())
+	for _, q := range []string{"a=%", "a=1&a=2", "csrf=private", "q=" + strings.Repeat("界", 257)} {
+		r := httptest.NewRequest("GET", "https://pp.test/?"+q, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 400 {
+			t.Fatalf("got %d", w.Code)
+		}
+	}
+}
 func TestPPListener(t *testing.T) {
 	for _, c := range []config.PP{{Port: -1}, {Port: 65536}, {Origin: "https://foo"}, {Port: 42, Origin: "http://foo"}, {Port: 42, Origin: "https://*.example"}, {Port: 42, Origin: "https://localhost:65536"}} {
 		if _, _, e := Listen(c); e == nil {

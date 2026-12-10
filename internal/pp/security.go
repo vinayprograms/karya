@@ -24,9 +24,17 @@ import (
 var label = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 var invalid = errors.New("invalid pp port or HTTPS origin")
 
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 128 {
+			return false
+		}
+	}
+	return true
+}
 func mapped(raw string) (string, error) {
 	u, e := url.Parse(raw)
-	if e != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#%") || (u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") || len(u.Hostname()) > 253 {
+	if e != nil || !ascii(raw) || strings.ContainsAny(raw, "[]") || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#%") || (u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") || len(u.Hostname()) > 253 {
 		return "", invalid
 	}
 	h := strings.ToLower(u.Hostname())
@@ -97,13 +105,24 @@ func Guard(origin string, next http.Handler) http.Handler {
 			w.Header().Set(k, v)
 		}
 		deny := func(n int) { http.Error(w, http.StatusText(n), n) }
-		if !strings.EqualFold(host, r.Host) {
+		if !strings.EqualFold(host, r.Host) || !ascii(r.Host) {
 			deny(403)
 			return
 		}
 		for _, v := range r.Header.Values("Sec-Fetch-Site") {
 			if v != "none" && v != "same-origin" && v != "same-site" {
 				deny(403)
+				return
+			}
+		}
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || r.URL.RawPath != "" {
+			deny(400)
+			return
+		}
+		for k, vals := range query {
+			if !utf8.ValidString(k) || len(vals) != 1 || !utf8.ValidString(vals[0]) || utf8.RuneCountInString(vals[0]) > 256 || k == "csrf" {
+				deny(400)
 				return
 			}
 		}
