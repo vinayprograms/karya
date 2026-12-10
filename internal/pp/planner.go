@@ -66,8 +66,8 @@ type plannerRow struct {
 	Heading bool
 }
 type plannerPage struct {
-	Generation string
-	Notice                                                                             string
+	Generation                                                                         string
+	Refresh                                                                            string
 	Notice                                                                             string
 	Kind, Title, Base, DocURL, Prev, Next, Earlier, Later, Today, List, Agenda, Export string
 	Q                                                                                  url.Values
@@ -98,6 +98,16 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			p, z := r.PathValue("p"), r.PathValue("z")
 			v := plannerPage{Generation: generation(), Kind: kind, Title: "Projects", Base: "/projects/" + p}
+			v.Refresh = r.URL.Path
+			refreshQuery := url.Values{}
+			for _, key := range []string{"date", "window", "view", "scope", "zettel", "status", "tag", "assignee", "field", "sort", "page"} {
+				if value := r.URL.Query().Get(key); value != "" {
+					refreshQuery.Set(key, value)
+				}
+			}
+			if len(refreshQuery) > 0 {
+				v.Refresh += "?" + refreshQuery.Encode()
+			}
 			var err error
 			switch kind {
 			case "chooser":
@@ -189,9 +199,6 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if kind == "document" {
-				v.Notice = takeAuthorNotice(w, r)
-			}
 			if kind == "document" {
 				v.Notice = takeAuthorNotice(w, r)
 			}
