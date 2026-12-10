@@ -32,7 +32,7 @@ func selectExport(r *http.Request, reader PlannerReader, now time.Time, q url.Va
 	invalid := errors.New("invalid selection")
 	page := 1
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	opts := map[string][]string{"view": {"", "list", "agenda"}, "scope": {"", "all"}, "sort": {"", "deadline"}, "field": {"", "scheduled", "deadline"}, "window": {"", "day", "week"}}
+	opts := map[string][]string{"view": {"", "list", "agenda", "board", "timeline", "grid"}, "scope": {"", "all", "window"}, "sort": {"", "deadline"}, "field": {"", "scheduled", "deadline"}, "window": {"", "day", "week"}}
 	for k, v := range q {
 		if len(v) != 1 || !utf8.ValidString(v[0]) || len(v[0]) > 1024 || strings.ContainsAny(v[0], "\r\n\x00") {
 			return s, 422, invalid
@@ -80,7 +80,17 @@ func selectExport(r *http.Request, reader PlannerReader, now time.Time, q url.Va
 	if e != nil {
 		return s, 500, e
 	}
-	v := plannerPage{Project: p, Q: q}
+	// A bare legacy review URL describes the dated Agenda. Workspace links
+	// always identify the selected exportable task view explicitly.
+	selection := q
+	if q.Get("view") == "" {
+		selection = url.Values{}
+		for key, val := range q {
+			selection[key] = val
+		}
+		selection.Set("view", "agenda")
+	}
+	v := plannerPage{Project: p, Q: selection}
 	v.collect()
 	if page > max(1, (len(v.Rows)+49)/50) {
 		return s, 422, invalid
@@ -116,6 +126,10 @@ func selectExport(r *http.Request, reader PlannerReader, now time.Time, q url.Va
 	s.WholeProject = len(s.All) == len(p.Tasks)
 	s.Revision = fmt.Sprintf("%x", hash.Sum(nil))
 	s.Description = fmt.Sprintf("Window: %s through %s. Page %d.", start.Format(time.DateOnly), end.Format(time.DateOnly), page)
+	if v.AllDates {
+		s.Description = fmt.Sprintf("All dates including undated work. Page %d.", page)
+	}
+	s.Description = "Project: " + p.Title + ". " + s.Description
 	for _, k := range []string{"view", "scope", "sort", "field", "zettel", "status", "tag", "assignee"} {
 		if val := q.Get(k); val != "" {
 			s.Description += " " + k + ": " + val + "."

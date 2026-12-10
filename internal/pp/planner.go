@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -25,11 +26,15 @@ type PlannerReader interface {
 type PlannerRef struct{ ID, Title string }
 type PlannerProject struct {
 	PlannerRef
-	Zettels               []PlannerRef
-	Tasks                 []PlannerTask
-	Statuses, Diagnostics []string
+	Zettels                             []PlannerRef
+	Tasks                               []PlannerTask
+	MoveStatuses, Statuses, Diagnostics []string
 }
 type PlannerTask struct {
+	SourceID     string // explicit [id], distinct from the opaque edit ID
+	Predecessors []string
+	Revision     string
+	Depth        int
 	PlannerRef
 	Zettel                                      PlannerRef
 	Status, Scheduled, Deadline                 string
@@ -56,9 +61,9 @@ type PlannerBlock struct{ Kind, Text string }
 
 func (b PlannerBlock) Inline() []readingSpan { return readingInline(b.Text) }
 
-//go:embed templates/planner.html static/planner.css
+//go:embed templates/board_move.html templates/planner.html templates/program.html static/program.css static/planner.css
 var plannerFiles embed.FS
-var plannerHTML = template.Must(template.ParseFS(plannerFiles, "templates/planner.html"))
+var plannerHTML = template.Must(template.ParseFS(plannerFiles, "templates/planner.html", "templates/board_move.html", "templates/program.html"))
 
 type plannerRow struct {
 	PlannerTask
@@ -66,6 +71,10 @@ type plannerRow struct {
 	Heading bool
 }
 type plannerPage struct {
+	workspaceModel
+	Program                                                                            programModel
+	ProgramURL, Multiweek, Quarter                                                     string
+	CSRF                                                                               string
 	Generation                                                                         string
 	Refresh                                                                            string
 	Notice                                                                             string
@@ -85,6 +94,7 @@ const planPath = "/projects/{p}"
 // NewPlanner registers the read-only pages and then mounts optional authoring and export routes.
 func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
+	registerProgramLinks(mux)
 	generation := registerRefresh(mux, reader)
 	mux.HandleFunc("GET /static/planner.css", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := plannerFiles.ReadFile("static/planner.css")
@@ -94,16 +104,25 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 			w.Write([]byte(themed.PlannerTheme()))
 		}
 	})
+	mux.HandleFunc("GET /static/program.css", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := plannerFiles.ReadFile("static/program.css")
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(b)
+	})
 	for kind, path := range map[string]string{"chooser": "/{$}", "plan": planPath, "zettels": planPath + "/zettels", "document": planPath + "/zettels/{z}"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			p, z := r.PathValue("p"), r.PathValue("z")
-			v := plannerPage{Generation: generation(), Kind: kind, Title: "Projects", Base: "/projects/" + p}
+			v := plannerPage{CSRF: CSRFToken(r), Generation: generation(), Kind: kind, Title: "Projects", Base: "/projects/" + p}
 			v.Refresh = r.URL.Path
+			query := r.URL.Query()
 			refreshQuery := url.Values{}
 			for _, key := range []string{"date", "window", "view", "scope", "zettel", "status", "tag", "assignee", "field", "sort", "page"} {
-				if value := r.URL.Query().Get(key); value != "" {
+				if value := query.Get(key); value != "" {
 					refreshQuery.Set(key, value)
 				}
+			}
+			if kind == "plan" {
+				normalizeWorkspaceQuery(refreshQuery)
 			}
 			if len(refreshQuery) > 0 {
 				v.Refresh += "?" + refreshQuery.Encode()
@@ -117,12 +136,7 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				v.Document, err = reader.Document(p, z)
 				v.Title = v.Document.Title
 			default:
-				q := url.Values{}
-				for _, key := range []string{"date", "window", "view", "scope", "zettel", "status", "tag", "assignee", "field", "sort", "page"} {
-					if s := r.URL.Query().Get(key); s != "" {
-						q.Set(key, s)
-					}
-				}
+				q := refreshQuery
 				v.Q = q
 				today := now()
 				day := q.Get("date")
@@ -138,18 +152,24 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				if q.Get("window") == "day" {
 					n = 1
 				}
+				if kind == "plan" && workspaceView(q.Get("view")) == "program" {
+					n = 28
+					if q.Get("window") == "quarter" {
+						n = 91
+					}
+				}
 				end := start.AddDate(0, 0, n-1)
 				v.First = day
 				v.Last = end.Format(time.DateOnly)
 				v.Project, err = reader.Project(p, start, end)
 				v.Title = v.Project.Title
 				link := func(key, val string) string {
-					u := url.Values{}
-					for k, x := range q {
-						u[k] = x
-					}
+					u := maps.Clone(q)
 					u.Del("page")
 					u.Set(key, val)
+					if kind == "plan" {
+						normalizeWorkspaceQuery(u)
+					}
 					return v.Base + "?" + u.Encode()
 				}
 				v.Earlier = link("date", start.AddDate(0, 0, -n).Format(time.DateOnly))
@@ -157,12 +177,29 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				v.Today = link("date", today.Format(time.DateOnly))
 				v.List = link("view", "list")
 				v.Agenda = link("view", "agenda")
-				v.Export = v.Base + "/export?" + q.Encode()
+				v.ProgramURL = link("view", "program")
+				v.Multiweek = link("window", "multiweek")
+				v.Quarter = link("window", "quarter")
+				v.Grid = link("view", "grid")
+				v.Board = link("view", "board")
+				v.Timeline = link("view", "timeline")
 				if kind == "plan" {
 					for i := range v.Project.Tasks {
 						t := &v.Project.Tasks[i]
 						t.ScheduledUrgency = dateUrgency(t.Scheduled, "schedule", today)
 						t.DeadlineUrgency = dateUrgency(t.Deadline, "deadline", today)
+					}
+					if workspaceView(q.Get("view")) == "program" {
+						v.View = "program"
+						project := v.Project
+						project.Tasks = nil
+						for _, t := range v.Project.Tasks {
+							if matchesTask(q, t) {
+								project.Tasks = append(project.Tasks, t)
+							}
+						}
+						v.Program = buildProgram(project, start, n, today, v.Project)
+						break
 					}
 					v.collect()
 					v.Count = len(v.Rows)
@@ -182,7 +219,14 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 					v.Next = r.URL.Path + link("page", strconv.Itoa(page+1))[len(v.Base):]
 				}
 				if kind == "plan" {
+					exportQ := maps.Clone(q)
+					exportQ.Set("view", v.View)
+					if page == 1 {
+						exportQ.Del("page")
+					}
+					v.Export = v.Base + "/export?" + exportQ.Encode()
 					v.Rows = v.Rows[lo:hi]
+					v.projectWorkspace(start, n)
 					for i := range v.Rows {
 						v.Rows[i].Heading = v.Rows[i].Day != "" && (i == 0 || v.Rows[i-1].Day != v.Rows[i].Day)
 					}
@@ -202,7 +246,7 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 			if kind == "document" {
 				v.Notice = takeAuthorNotice(w, r)
 			}
-			plannerHTML.Execute(w, v)
+			plannerHTML.Execute(w, &v)
 		})
 	}
 	for _, mount := range extensions {
@@ -212,19 +256,13 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 }
 func (v *plannerPage) collect() {
 	q := v.Q
-	list := q.Get("view") == "list"
+	v.View = workspaceView(q.Get("view"))
+	taskRows := v.View != "agenda"
+	v.Total = len(v.Project.Tasks)
+	v.AllDates = (v.View == "grid" || v.View == "board") && q.Get("scope") != "window" || v.View == "list" && q.Get("scope") == "all"
 	f := q.Get("field")
 	for _, t := range v.Project.Tasks {
-		if s := q.Get("zettel"); s != "" && s != t.Zettel.ID {
-			continue
-		}
-		if s := q.Get("status"); s != "" && s != t.Status {
-			continue
-		}
-		if s := q.Get("tag"); s != "" && !slices.Contains(t.Tags, s) {
-			continue
-		}
-		if s := q.Get("assignee"); s != "" && !slices.Contains(t.Assignees, s) {
+		if !matchesTask(q, t) {
 			continue
 		}
 		matched := false
@@ -233,19 +271,35 @@ func (v *plannerPage) collect() {
 				continue
 			}
 			matched = true
-			if !list {
+			if !taskRows {
 				v.Rows = append(v.Rows, plannerRow{PlannerTask: t, PlannerOccurrence: o})
 			}
 		}
-		if list && (matched || q.Get("scope") == "all" && (f == "" || f == "scheduled" && t.Scheduled != "" || f == "deadline" && t.Deadline != "")) {
+		if taskRows && (matched || v.AllDates && (f == "" || f == "scheduled" && t.Scheduled != "" || f == "deadline" && t.Deadline != "")) {
 			v.Rows = append(v.Rows, plannerRow{PlannerTask: t})
 		}
 	}
 	sort.SliceStable(v.Rows, func(i, j int) bool {
 		a, b := v.Rows[i], v.Rows[j]
-		if list {
+		if taskRows {
 			return q.Get("sort") == "deadline" && a.DeadlineDay != "" && (b.DeadlineDay == "" || a.DeadlineDay < b.DeadlineDay)
 		}
 		return a.Day+a.Clock < b.Day+b.Clock
 	})
+}
+
+func matchesTask(q url.Values, t PlannerTask) bool {
+	if s := q.Get("zettel"); s != "" && s != t.Zettel.ID {
+		return false
+	}
+	if s := q.Get("status"); s != "" && s != t.Status {
+		return false
+	}
+	if s := q.Get("tag"); s != "" && !slices.Contains(t.Tags, s) {
+		return false
+	}
+	if s := q.Get("assignee"); s != "" && !slices.Contains(t.Assignees, s) {
+		return false
+	}
+	return true
 }

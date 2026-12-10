@@ -61,6 +61,7 @@ func (s *storeReader) Project(id string, first, last time.Time) (PlannerProject,
 	for _, xs := range [][]string{s.cfg.Todo.Active, s.cfg.Todo.InProgress, s.cfg.Todo.Completed, s.cfg.Todo.Someday, s.cfg.Todo.Events} {
 		out.Statuses = append(out.Statuses, xs...)
 	}
+	out.MoveStatuses = out.Statuses[:len(out.Statuses)-len(s.cfg.Todo.Events)]
 	visit := func(f store.File, doc store.Document) {
 		z := PlannerRef{f.ID, f.Title}
 		out.Zettels = append(out.Zettels, z)
@@ -114,6 +115,12 @@ func (s *storeReader) parse(z PlannerRef, doc store.Document, first, last time.T
 	if len(doc.Bytes) > store.MaxBytes {
 		return nil, nil, []string{"Source exceeds the 2 MiB limit."}
 	}
+	// Schedule parsing uses time.Local. Map request bounds by civil day, not instant.
+	if !first.IsZero() {
+		first = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.Local)
+		last = time.Date(last.Year(), last.Month(), last.Day(), 0, 0, 0, 0, time.Local)
+	}
+	var ancestors []int
 	fence := ""
 	for i, raw := range strings.Split(string(doc.Bytes), "\n") {
 		line := strings.TrimSuffix(raw, "\r")
@@ -123,6 +130,7 @@ func (s *storeReader) parse(z PlannerRef, doc store.Document, first, last time.T
 		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
 			marker := trim[:3]
 			if fence == "" {
+				ancestors = ancestors[:0]
 				fence = marker
 			} else if fence == marker {
 				fence = ""
@@ -146,12 +154,25 @@ func (s *storeReader) parse(z PlannerRef, doc store.Document, first, last time.T
 			text = trim[2:]
 		}
 		blocks = append(blocks, PlannerBlock{kind, text})
+		if trim == "" {
+			continue
+		}
+		_, level := task.StripLinePrefix(line)
+		if kind == "heading" {
+			ancestors = ancestors[:0]
+		}
+		for len(ancestors) > 0 && ancestors[len(ancestors)-1] >= level {
+			ancestors = ancestors[:len(ancestors)-1]
+		}
 		t := task.ParseLine(s.cfg, line, "", "", "")
 		if t == nil {
 			continue
 		}
-		v := PlannerTask{PlannerRef: PlannerRef{AuthorTaskID(z.ID, doc.Revision, i+1, line), t.Title}, Zettel: z, Status: t.Keyword, Scheduled: t.ScheduledAt, Deadline: t.DueAt, Tags: t.Tags}
+		v := PlannerTask{PlannerRef: PlannerRef{AuthorTaskID(z.ID, doc.Revision, i+1, line), t.Title}, Zettel: z, Status: t.Keyword, Scheduled: t.ScheduledAt, Deadline: t.DueAt, Tags: t.Tags, Depth: len(ancestors)}
+		ancestors = append(ancestors, level)
+		v.SourceID, v.Predecessors = t.ID, t.References
 		v.ReadOnly = doc.ReadOnly
+		v.Revision = doc.Revision
 		v.Category = map[task.Status]string{task.Active: "active", task.InProgress: "progress", task.Completed: "complete", task.Someday: "someday", task.Events: "event"}[t.Status(s.cfg)]
 		for _, a := range strings.Split(t.Assignee, ",") {
 			if a = strings.TrimSpace(a); a != "" {

@@ -98,6 +98,11 @@ func (a *authorService) form(r *http.Request, op string) (AuthorForm, store.Docu
 		f.Heading = "Edit task"
 		f.Save = base + "/tasks/" + t + "/save"
 		f.Preview = base + "/tasks/" + t + "/preview"
+		if r.URL.Query().Get("from") == "program" {
+			f.ProgramURL = "/projects/" + p + "?view=program"
+			f.Save += "?from=program"
+			f.Preview += "?from=program"
+		}
 		for i, line := range strings.Split(f.Draft, "\n") {
 			if AuthorTaskID(z, d.Revision, i+1, line) != t {
 				continue
@@ -139,6 +144,12 @@ func (a *authorService) OpenAuthor(r *http.Request, op string) (AuthorForm, int)
 }
 func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, int, string) {
 	f, d, idx, n := a.form(r, op)
+	if op == "move-task" {
+		if n != 200 {
+			return f, n, ""
+		}
+		return a.moveTask(r, f, d, idx)
+	}
 	v := r.PostForm
 	f.ChangeMetadata = v.Get("change_metadata") == "1"
 	f.ChangeScheduled = v.Get("change_scheduled") == "1"
@@ -220,6 +231,9 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 			result, e = a.db.Replace(p, z, f.Revision, []byte(b))
 			if e == nil {
 				f.Notice = strings.TrimSpace("Changes saved. " + strings.Join(result.Warnings, "; "))
+				if f.ProgramURL != "" {
+					return f, 303, f.ProgramURL
+				}
 				return f, 303, fmt.Sprintf("%s#line-%d", f.Back, changedLine(string(d.Bytes), b))
 			}
 		}
@@ -266,25 +280,11 @@ func (a *authorService) patch(f *AuthorForm, d store.Document, idx int, oldTitle
 			}
 		}
 		if f.Status != oldStatus {
-			items, err := task.ParseSource(a.cfg, strings.NewReader(string(d.Bytes)), "", "", "")
+			var err error
+			line, err = a.moveKeyword(d, idx, line, oldStatus, f.Status)
 			if err != nil {
-				return "", bad
+				return "", err
 			}
-			var item *task.Task
-			for _, x := range items {
-				if x.LineNum == idx+1 {
-					item = x
-					break
-				}
-			}
-			if item == nil || item.Event(a.cfg) || task.KeywordStatus(a.cfg, f.Status) == task.Events {
-				return "", bad
-			}
-			if task.KeywordStatus(a.cfg, f.Status) == task.Completed && task.PendingChildren(item, a.cfg) > 0 {
-				return "", task.ErrPendingChildren
-			}
-			_, prefix := task.StripLinePrefix(line)
-			line = line[:prefix] + f.Status + line[prefix+len(oldStatus):]
 		}
 		if f.Title != oldTitle {
 			if oldTitle == "" || strings.Count(line, oldTitle) != 1 {

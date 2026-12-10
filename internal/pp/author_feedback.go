@@ -20,6 +20,7 @@ var receipts = struct {
 
 func setAuthorNotice(w http.ResponseWriter, r *http.Request, dest, message string) {
 	path, _, _ := strings.Cut(dest, "#")
+	path, _, _ = strings.Cut(path, "?")
 	key := random()
 	receipts.Lock()
 	defer receipts.Unlock()
