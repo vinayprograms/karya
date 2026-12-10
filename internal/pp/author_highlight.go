@@ -16,6 +16,16 @@ var authorIssue = regexp.MustCompile(`^\[[A-Z]{2,}-[0-9]+\]$`)
 var authorTag = regexp.MustCompile(`^#[A-Za-z0-9_-]+`)
 var authorHistory = regexp.MustCompile(`^(?:CLOCK: .+|LOG\((?:[A-Z_]+ -> [A-Z_]+|scheduled|due)\): .+)`)
 
+var authorMarkdown = regexp.MustCompile("(?m)^\\s{0,3}(#{1,6} |[-*+] |[0-9]+\\. |> |```|~~~)|`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*|\\*[^*\\n]+\\*|\\[[^]\\n]+\\]\\([^ )\\n]+\\)")
+
+func appendMarkdown(out []authorSpan, text string) []authorSpan {
+	at := 0
+	for _, m := range authorMarkdown.FindAllStringIndex(text, -1) {
+		out = append(out, authorSpan{"", text[at:m[0]]}, authorSpan{"markdown", text[m[0]:m[1]]})
+		at = m[1]
+	}
+	return append(out, authorSpan{"", text[at:]})
+}
 func highlightAuthor(c *config.Config, source string, today time.Time) (out []authorSpan) {
 	for _, line := range strings.SplitAfter(source, "\n") {
 		at := 0
@@ -75,10 +85,10 @@ func highlightAuthor(c *config.Config, source string, today time.Time) (out []au
 			default:
 				continue
 			}
-			out = append(out, authorSpan{"", line[at:i]}, authorSpan{class, line[i:j]})
+			out = append(appendMarkdown(out, line[at:i]), authorSpan{class, line[i:j]})
 			at = j
 		}
-		out = append(out, authorSpan{"", line[at:]})
+		out = appendMarkdown(out, line[at:])
 	}
 	return out
 }

@@ -16,7 +16,7 @@ func (s *authorStub) OpenAuthor(_ *http.Request, op string) (AuthorForm, int) {
 func (s *authorStub) SubmitAuthor(_ *http.Request, op string) (AuthorForm, int, string) {
 	s.op = op
 	if op == "save-task" {
-		return AuthorForm{}, 303, "/result"
+		return AuthorForm{Notice: "Saved"}, 303, "/result"
 	}
 	return AuthorForm{Conflict: true, Latest: "<latest>", Draft: "<draft>"}, 409, ""
 }

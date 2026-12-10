@@ -84,6 +84,10 @@ func (a *authorService) form(r *http.Request, op string) (AuthorForm, store.Docu
 		return f, d, idx, 200
 	}
 	f.Task = true
+	f.Parent = r.URL.Query().Get("parent")
+	if r.Method == http.MethodPost {
+		f.Parent = r.PostForm.Get("parent")
+	}
 	f.Heading = "Add task"
 	f.Save = base + "/tasks"
 	f.Preview = f.Save + "/preview"
@@ -103,6 +107,8 @@ func (a *authorService) form(r *http.Request, op string) (AuthorForm, store.Docu
 				idx = i
 				f.Status = x.Keyword
 				f.Title = x.Title
+				f.ScheduledStart, f.ScheduledEnd, _ = strings.Cut(x.ScheduledAt, "..")
+				f.DeadlineStart, f.DeadlineEnd, _ = strings.Cut(x.DueAt, "..")
 				f.Context += fmt.Sprintf(" · line %d: %s", i+1, line)
 				break
 			}
@@ -130,7 +136,13 @@ func (a *authorService) OpenAuthor(r *http.Request, op string) (AuthorForm, int)
 func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, int, string) {
 	f, d, idx, n := a.form(r, op)
 	v := r.PostForm
+	f.ChangeScheduled = v.Get("change_scheduled") == "1"
+	f.ChangeDeadline = v.Get("change_deadline") == "1"
 	p, z := r.PathValue("p"), r.PathValue("z")
+	f.TaskID = v.Get("task_id")
+	f.Tags = v.Get("tags")
+	f.Dependencies = v.Get("dependencies")
+	f.Assignee = v.Get("assignee")
 	oldTitle, oldStatus := f.Title, f.Status
 	f.Latest = string(d.Bytes)
 	f.Title = v.Get("title")
@@ -160,6 +172,7 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 		result, e = a.db.CreateZettel(p, f.Title)
 		if e == nil {
 			dest = f.Save + "/" + result.FileID
+			f.Notice = strings.TrimSpace("Zettel created. " + strings.Join(result.Warnings, "; "))
 			a.tickets[key] = dest
 			return f, 303, dest
 		}
@@ -171,13 +184,17 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 			b, e = a.patch(&f, d, idx, oldTitle, oldStatus, r)
 			if e != nil {
 				f.Error = e.Error()
-				if errors.Is(e, task.ErrPendingChildren) {
+				if errors.Is(e, task.ErrPendingChildren) || errors.Is(e, store.ErrConflict) {
 					return f, 409, ""
 				}
 				return f, 422, ""
 			}
 			f.Draft = b
 		} else {
+			if strings.Contains(strings.ReplaceAll(string(d.Bytes), "\r\n", ""), "\r") || strings.Contains(strings.ReplaceAll(b, "\r\n", ""), "\r") {
+				f.Error = "Bare carriage returns cannot round-trip through a browser editor. Use a local editor."
+				return f, 422, ""
+			}
 			b = strings.ReplaceAll(b, "\r\n", "\n")
 			if strings.Contains(string(d.Bytes), "\r\n") {
 				if strings.Contains(strings.ReplaceAll(string(d.Bytes), "\r\n", ""), "\n") {
@@ -197,7 +214,8 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 		} else {
 			result, e = a.db.Replace(p, z, f.Revision, []byte(b))
 			if e == nil {
-				return f, 303, f.Back
+				f.Notice = strings.TrimSpace("Changes saved. " + strings.Join(result.Warnings, "; "))
+				return f, 303, fmt.Sprintf("%s#line-%d", f.Back, changedLine(string(d.Bytes), b))
 			}
 		}
 	}
@@ -221,6 +239,13 @@ func (a *authorService) patch(f *AuthorForm, d store.Document, idx int, oldTitle
 	v := r.PostForm
 	lines := strings.Split(string(d.Bytes), "\n")
 	line := f.Status + ": " + f.Title
+	if idx < 0 {
+		var err error
+		line, err = f.newLine()
+		if err != nil {
+			return "", err
+		}
+	}
 	cr := ""
 	if idx >= 0 {
 		line = lines[idx]
@@ -300,6 +325,9 @@ func (a *authorService) patch(f *AuthorForm, d store.Document, idx int, oldTitle
 	sep := "\n"
 	if strings.Contains(string(d.Bytes), "\r\n") {
 		sep = "\r\n"
+	}
+	if f.Parent != "" {
+		return a.child(d, r.PathValue("z"), f.Parent, line, sep)
 	}
 	source := string(d.Bytes)
 	if !strings.HasSuffix(source, "\n") {

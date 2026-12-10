@@ -67,6 +67,7 @@ type plannerRow struct {
 }
 type plannerPage struct {
 	Notice                                                                             string
+	Notice                                                                             string
 	Kind, Title, Base, DocURL, Prev, Next, Earlier, Later, Today, List, Agenda, Export string
 	Q                                                                                  url.Values
 	Projects                                                                           []PlannerRef
@@ -186,6 +187,9 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if kind == "document" {
+				v.Notice = takeAuthorNotice(w, r)
+			}
 			if kind == "document" {
 				v.Notice = takeAuthorNotice(w, r)
 			}

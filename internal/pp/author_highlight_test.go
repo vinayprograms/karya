@@ -26,7 +26,7 @@ func TestAuthorHighlight(t *testing.T) {
 			classes.WriteString(s.Class + " ")
 		}
 	}
-	if full.String() != source || classes.String() != "active progress someday event issue tag special current past date assignee complete history history history " {
+	if full.String() != source || classes.String() != "active progress someday event issue tag special current past date assignee markdown complete history history history " {
 		t.Fatalf("%+v", spans)
 	}
 	mux := http.NewServeMux()
