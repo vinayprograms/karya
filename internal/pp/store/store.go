@@ -53,6 +53,7 @@ type project struct {
 	files map[string]record
 }
 type Store struct {
+	views    map[chan struct{}]bool
 	cfg      *config.Config
 	secret   string
 	mu       sync.Mutex
@@ -358,6 +359,7 @@ func (s *Store) mutate(pid, fid, rev string, change func([]byte) ([]byte, error)
 	if nt != t.title {
 		s.index(p, d, t.notes, &r)
 	}
+	s.notify()
 	return r, nil
 }
 func (s *Store) index(p *project, d, a *os.File, r *Result) {
@@ -437,6 +439,7 @@ func (s *Store) CreateZettel(pid, ttl string) (Result, error) {
 		}
 		p.files[n] = record{r.FileID, [3]key{identity(a), identity(q), k}}
 		s.index(p, d, a, &r)
+		s.notify()
 		return r, nil
 	}
 	return Result{}, ErrConflict
