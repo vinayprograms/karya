@@ -116,7 +116,7 @@ Press `/` in interactive mode to filter tasks by specific fields:
 - `text` - Search across all fields
 - `>> assignee` - Filter by assignee (e.g., `>> alice`)
 - `#tag` - Filter by tag (e.g., `#urgent`)
-- `@date` - Filter by scheduled date (e.g., `@2025-01-15`)
+- `@date` - Filter by either date (e.g., `@2025-01-15`)
 - `@s:date` - Explicitly filter by scheduled date (e.g., `@s:2025-01-15`)
 - `@d:date` - Filter by due date (e.g., `@d:2025-01-20`)
 
@@ -229,3 +229,15 @@ Use a `TODO` with indented subtasks for finishable work, or a project for ongoin
 - Combine filters to narrow down tasks (e.g., filter by assignee and tag)
 - The live monitoring feature means you never need to restart the TUI when files change
 - Use structured mode for zettelkasten-based workflows, unstructured for simpler setups
+
+### All-day work and delivery windows
+
+```markdown
+TODO: Prepare release @s:2026-06-10..2026-06-12 @d:2026-06-15..2026-06-17
+```
+
+This is one task. Both windows include both endpoints. The scheduled field shows work days; the due field shows a delivery window whose **last day** is the deadline. Either field can stand alone or be a point. Agenda shows one row per field per day in view; completing any row completes the task. After a window ends, the overdue view can carry unfinished work to today once per field. Events never carry forward.
+
+Use two valid ISO days separated by `..`, without spaces, in chronological order. Equal endpoints are allowed. Ranges do not take times, repeaters, calendar rules or warnings. In the date picker's date section, `e` adds/removes the end day and `<`/`>` move it. Backspace clears the field. In a filter, an exact ISO date means containment and a range means overlap; `<`/`<=` compare the last day and `>`/`>=` the first. For example, `@d:2026-06-16` matches the release above.
+
+MCP and web API setters take the payload without `@s:` or `@d:`. Web clients should use `scheduledAt` and `dueAt` for edits: `date` and `dueDate` show only the first day. Jira has a single due day: a matching last day preserves a local window, and a mismatch is reported as a conflict. Upgrade all writers sharing the Markdown before using ranges; older writers may discard the end day. Existing files need no migration.

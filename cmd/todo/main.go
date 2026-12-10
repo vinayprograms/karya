@@ -251,6 +251,16 @@ func getDateStyle(dateStr string, isDeadline bool) lipgloss.Style {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	taskDate := time.Date(sched.Date.Year(), sched.Date.Month(), sched.Date.Day(), 0, 0, 0, 0, time.Local)
 
+	if sched.EndDate != nil {
+		switch {
+		case sched.Contains(today):
+			return colors.todayDateColor
+		case sched.EndDate.Before(today):
+			return colors.pastDateColor
+		default:
+			return colors.dateColor
+		}
+	}
 	if taskDate.Before(today) {
 		return colors.pastDateColor
 	} else if taskDate.Equal(today) {

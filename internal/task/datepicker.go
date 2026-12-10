@@ -45,6 +45,7 @@ type DatePicker struct {
 	Task             *Task
 	Field            DatePickerField
 	Cursor           time.Time
+	EndDate          *time.Time
 	Confirmed        bool
 	Cancelled        bool
 	ClearedScheduled bool
@@ -101,6 +102,7 @@ func NewDatePicker(t *Task, field DatePickerField) *DatePicker {
 
 	if raw != "" {
 		if s, err := ParseSchedule(raw); err == nil {
+			dp.EndDate = s.EndDate
 			dp.Cursor = s.Date
 			if s.HasTime {
 				dp.HasTime = true
@@ -169,6 +171,10 @@ func (dp *DatePicker) Update(key string) {
 		dp.Cancelled = true
 		return
 	case "enter":
+		if dp.EndDate != nil && (dp.HasTime || dp.HasRecurrence || dp.HasWarning) {
+			dp.ErrorMsg = "A date range cannot have a time, recurrence or warning"
+			return
+		}
 		if _, err := ParseSchedule(dp.buildToken()); err != nil {
 			dp.ErrorMsg = err.Error()
 			return
@@ -210,6 +216,7 @@ func (dp *DatePicker) Update(key string) {
 
 func (dp *DatePicker) toggleField() {
 	dp.rule = ""
+	dp.EndDate = nil
 	dp.accepted = false
 	dp.baseline = ""
 	if dp.Field == FieldScheduled {
@@ -228,6 +235,7 @@ func (dp *DatePicker) toggleField() {
 func (dp *DatePicker) loadFromToken(raw string) {
 	dp.rule = ""
 	if s, err := ParseSchedule(raw); err == nil {
+		dp.EndDate = s.EndDate
 		dp.Cursor = s.Date
 		dp.HasTime = s.HasTime
 		if s.HasTime {
@@ -258,6 +266,29 @@ func (dp *DatePicker) loadFromToken(raw string) {
 }
 
 func (dp *DatePicker) updateDate(key string) {
+	switch key {
+	case "e":
+		dp.unclearActive()
+		if dp.EndDate != nil {
+			dp.EndDate = nil
+		} else {
+			day := truncateToDay(dp.Cursor)
+			dp.EndDate = &day
+		}
+		return
+	case "<", ">":
+		if dp.EndDate != nil {
+			delta := 1
+			if key == "<" {
+				delta = -1
+			}
+			day := dp.EndDate.AddDate(0, 0, delta)
+			dp.EndDate = &day
+			dp.unclearActive()
+		}
+		return
+	}
+
 	switch key {
 	case "backspace":
 		if dp.Field == FieldScheduled {
@@ -545,7 +576,7 @@ func (dp *DatePicker) buildToken() string {
 		return dp.rule
 	}
 	sched := &Schedule{
-		Date:    dp.Cursor,
+		Date: dp.Cursor, EndDate: dp.EndDate,
 		HasTime: dp.HasTime,
 	}
 	if dp.HasTime {
@@ -799,7 +830,7 @@ func (dp *DatePicker) View(width int) string {
 		b.WriteString(dimStyle.Render("j/k: adjust days • 0-9: type • backspace: clear"))
 	}
 	b.WriteString("\n")
-	b.WriteString(dimStyle.Render("r: calendar rule • tab/shift+tab: section • enter: confirm • esc: cancel"))
+	b.WriteString(dimStyle.Render("e: end day on/off • </>: move end day • r: raw token • tab/shift+tab: section • enter: confirm • esc: cancel"))
 
 	return boxStyle.Render(b.String())
 }

@@ -153,8 +153,8 @@ function! s:KaryaSyntax() abort
   let date_bg = has_key(data.elements, 'date') ? get(data.elements.date, 'bg', '') : ''
   let date_hi = s:ColorToHighlight(date_fg, date_bg)
   if date_hi != ''
-    syn match karyaScheduled /@s:[^ ]\+/ containedin=ALLBUT,karyaCompletedLine
-    syn match karyaDue       /@d:[^ ]\+/ containedin=ALLBUT,karyaCompletedLine
+    syn match karyaScheduled /\%(^\|\s\)\zs@\%(s:\S\+\|\d\{4}-\d\d-\d\d\.\.\d\{4}-\d\d-\d\d\)/ containedin=ALLBUT,karyaCompletedLine
+    syn match karyaDue       /\%(^\|\s\)\zs@d:\S\+/ containedin=ALLBUT,karyaCompletedLine
     exe 'hi karyaScheduled ' . date_hi
     exe 'hi karyaDue ' . date_hi
   endif
@@ -242,15 +242,17 @@ function! s:HighlightDates(data) abort
     endif
     let start = 0
     while 1
-      let [m, mstart, mend] = matchstrpos(text, '@[sd]:\d\{4}-\d\{2}-\d\{2}[^ ]*', start)
+      let [m, mstart, mend] = matchstrpos(text, '\%(^\|\s\)\zs@\%([sd]:\)\?\d\{4}-\d\{2}-\d\{2}\S*', start)
       if mstart == -1
         break
       endif
       let date_str = matchstr(m, '\d\{4}-\d\{2}-\d\{2}')
-      if date_str < today
+      let last_day = matchstr(m, '\.\.\zs\d\{4}-\d\d-\d\d$')
+      if empty(last_day) | let last_day = date_str | endif
+      if last_day < today
         let mid = matchaddpos('karyaOverdue', [[lnum, mstart + 1, mend - mstart]])
         if mid != -1 | call add(b:karya_match_ids, mid) | endif
-      elseif date_str == today
+      elseif date_str <= today
         let mid = matchaddpos('karyaDeadline', [[lnum, mstart + 1, mend - mstart]])
         if mid != -1 | call add(b:karya_match_ids, mid) | endif
       endif

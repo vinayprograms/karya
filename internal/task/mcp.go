@@ -32,8 +32,8 @@ type TaskInfo struct {
 	RawTitle    string   `json:"raw_title,omitempty" jsonschema:"exact text after KEYWORD: on the task line; pass to mutation tools for unambiguous matching"`
 	Tags        []string `json:"tags,omitempty" jsonschema:"task tags (without #)"`
 	References  []string `json:"references,omitempty" jsonschema:"IDs of tasks this task depends on (^id syntax)"`
-	ScheduledAt string   `json:"scheduled_at,omitempty" jsonschema:"scheduled date"`
-	DueAt       string   `json:"due_at,omitempty" jsonschema:"due date"`
+	ScheduledAt string   `json:"scheduled_at,omitempty" jsonschema:"raw scheduled token, including inclusive YYYY-MM-DD..YYYY-MM-DD windows"`
+	DueAt       string   `json:"due_at,omitempty" jsonschema:"raw due token; last day of a window is the deadline"`
 	Assignee    string   `json:"assignee,omitempty" jsonschema:"task assignee"`
 	Project     string   `json:"project" jsonschema:"project name"`
 	Zettel      string   `json:"zettel,omitempty" jsonschema:"zettel ID (if structured mode)"`
@@ -174,7 +174,7 @@ type ScheduleTaskArgs struct {
 	Keyword         string `json:"keyword" jsonschema:"current task keyword"`
 	Title           string `json:"title" jsonschema:"task title to identify the task"`
 	RawTitle        string `json:"raw_title,omitempty" jsonschema:"exact text after KEYWORD: from list/get response; use for unambiguous matching when title contains #tags"`
-	ScheduledAt     string `json:"scheduled_at,omitempty" jsonschema:"scheduled date to set (e.g. 2026-06-20, 2026-06-20T09:00, 2026-06-20+1w). Omit to leave unchanged."`
+	ScheduledAt     string `json:"scheduled_at,omitempty" jsonschema:"scheduled date to set (e.g. 2026-06-20, 2026-06-20T09:00, 2026-06-20+1w, or YYYY-MM-DD..YYYY-MM-DD). Omit to leave unchanged."`
 	DueAt           string `json:"due_at,omitempty" jsonschema:"due date to set (same format). Omit to leave unchanged."`
 	RemoveScheduled bool   `json:"remove_scheduled,omitempty" jsonschema:"if true, removes the existing scheduled date"`
 	RemoveDue       bool   `json:"remove_due,omitempty" jsonschema:"if true, removes the existing due date"`
@@ -384,7 +384,7 @@ func (s *MCPServer) registerTools() {
 	// Schedule task
 	mcp.AddTool(s.server, &mcp.Tool{
 		Name:        "schedule_task",
-		Description: "PREFERRED: Set, update, or remove scheduled/due dates on a task. Use scheduled_at/due_at to set dates (YYYY-MM-DD with optional time, recurrence, warning). Use remove_scheduled/remove_due to clear dates.",
+		Description: "PREFERRED: Set, update, or remove scheduled/due dates on a task. Use scheduled_at/due_at to set dates (YYYY-MM-DD with optional time, recurrence, warning; or an inclusive YYYY-MM-DD..YYYY-MM-DD range). Use remove_scheduled/remove_due to clear dates.",
 	}, s.scheduleTask)
 
 	// Clock in
