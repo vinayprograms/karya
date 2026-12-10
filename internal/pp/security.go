@@ -17,9 +17,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
+
+const tailDevice = "tailscale0"
+
+var tailRange = net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+type socketControl func(string, string, syscall.RawConn) error
 
 var label = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 var invalid = errors.New("invalid pp port or HTTPS origin")
@@ -55,6 +62,10 @@ func mapped(raw string) (string, error) {
 	return "https://" + h, nil
 }
 func Listen(c config.PP) (net.Listener, string, error) {
+	return listen(c, net.InterfaceByName, (*net.Interface).Addrs, (*net.ListenConfig).Listen, deviceControl)
+}
+
+func listen(c config.PP, lookup func(string) (*net.Interface, error), addresses func(*net.Interface) ([]net.Addr, error), open func(*net.ListenConfig, context.Context, string, string) (net.Listener, error), control socketControl) (net.Listener, string, error) {
 	if c.Port < 0 || c.Port > 65535 || c.Port == 0 && c.Origin != "" {
 		return nil, "", invalid
 	}
@@ -66,7 +77,33 @@ func Listen(c config.PP) (net.Listener, string, error) {
 			return nil, "", e
 		}
 	}
-	l, e := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)))
+	host := "127.0.0.1"
+	var lc net.ListenConfig
+	if c.Tailscale {
+		if control == nil {
+			return nil, "", errors.New("tailscale listener requires Linux device binding")
+		}
+		iface, err := lookup(tailDevice)
+		if err != nil {
+			return nil, "", err
+		}
+		addrs, err := addresses(iface)
+		if err != nil {
+			return nil, "", err
+		}
+		host = ""
+		for _, addr := range addrs {
+			if n, ok := addr.(*net.IPNet); ok && tailRange.Contains(n.IP) {
+				host = n.IP.String()
+				break
+			}
+		}
+		if host == "" {
+			return nil, "", errors.New("tailscale0 has no address in 100.64.0.0/10")
+		}
+		lc.Control = control
+	}
+	l, e := open(&lc, context.Background(), "tcp4", net.JoinHostPort(host, strconv.Itoa(c.Port)))
 	if e != nil {
 		return nil, "", e
 	}

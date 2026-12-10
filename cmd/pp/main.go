@@ -1,4 +1,4 @@
-// Command pp serves the owner's planner only on numeric IPv4 loopback.
+// Command pp serves the owner's planner on IPv4 loopback by default or on tailscale0 by opt-in.
 package main
 
 import (

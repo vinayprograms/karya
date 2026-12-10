@@ -128,8 +128,9 @@ type Jira struct {
 }
 
 type PP struct {
-	Port   int    `toml:"port"`
-	Origin string `toml:"origin"`
+	Port      int    `toml:"port"`
+	Origin    string `toml:"origin"`
+	Tailscale bool   `toml:"tailscale"`
 }
 
 type Config struct {

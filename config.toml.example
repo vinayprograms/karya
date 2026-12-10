@@ -5,7 +5,13 @@
 [pp]
 port = 0
 origin = ""
-# Optional: choose a fixed port and set origin to an HTTPS hostname served
+tailscale = false
+# For tailnet access, set tailscale = true and port = 8741 above in your own
+# config. Leave origin empty. pp binds the numeric IPv4 address on tailscale0,
+# never a wildcard. HTTP travels over encrypted Tailscale; anyone allowed by
+# the tailnet ACL to reach the port can edit. OS interface pinning may require
+# permissions; pp refuses to start if the interface or pinning is unavailable.
+# Loopback alternative: choose a fixed port and set origin to an HTTPS hostname served
 # by a dedicated loopback-only TLS proxy preserving Host. Never publish pp.
 # port = 8741
 # origin = "https://planner.example.test"
