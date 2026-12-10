@@ -33,6 +33,15 @@ func run(ctx context.Context, terminal io.Writer) error {
 		return errors.New("cannot open configured projects directory")
 	}
 	defer s.Close()
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		if s.Watch(watchCtx) != nil {
+			fmt.Fprintln(terminal, "Live change notifications unavailable; refresh manually.")
+		}
+	}()
+	defer func() { stopWatch(); <-watchDone }()
 	reader := pp.NewStoreReader(s, cfg)
 	author := pp.NewAuthorBackend(s, cfg)
 	app := pp.NewPlanner(reader, time.Now, pp.MountExport(reader, time.Now), func(mux *http.ServeMux) { pp.RegisterAuthorRoutes(mux, author) })

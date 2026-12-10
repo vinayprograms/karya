@@ -54,13 +54,14 @@ type project struct {
 	files map[string]record
 }
 type Store struct {
-	views    map[chan struct{}]bool
-	cfg      *config.Config
-	secret   string
-	mu       sync.Mutex
-	root     *os.File
-	projects map[string]*project
-	issued   map[string]bool
+	generation uint64
+	views      map[chan struct{}]bool
+	cfg        *config.Config
+	secret     string
+	mu         sync.Mutex
+	root       *os.File
+	projects   map[string]*project
+	issued     map[string]bool
 }
 
 func Open(c *config.Config) (*Store, error) {
@@ -117,6 +118,9 @@ func names(f *os.File) ([]string, error) {
 func (s *Store) Projects() ([]Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listProjects()
+}
+func (s *Store) listProjects() ([]Project, error) {
 	if s.root == nil {
 		return nil, ErrUnavailable
 	}

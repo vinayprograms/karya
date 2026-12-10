@@ -16,6 +16,7 @@ func (s *Store) Changes() (<-chan struct{}, func()) {
 	return ch, func() { once.Do(func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.views, ch); close(ch) }) }
 }
 func (s *Store) notify() {
+	s.generation++
 	for ch := range s.views {
 		select {
 		case ch <- struct{}{}:
