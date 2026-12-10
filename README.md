@@ -31,7 +31,7 @@ cd karya
 make build
 ```
 
-Binaries will be available in the `bin/` directory.
+Binaries will be available in the `bin/` directory. To plan a project in your browser, run `bin/pp` and open its printed loopback URL on the same machine. The [local planner guide](docs/pp.md) explains the Markdown layout, date windows, conflict recovery and offline HTML sharing. Use pp only on a trusted device; the editor has no login.
 
 ### Install with `go install`
 

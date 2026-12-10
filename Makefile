@@ -2,17 +2,13 @@
 
 all: build
 
-# pattern rule to build all commands in cmd/
-bin/%: cmd/%/main.go
-	go build -o $@ $<
-
+# Let Go track shared packages and embedded assets, not just main.go.
 build:
 	mkdir -p bin
-	for cmd in cmd/*; do cmd_name=$$(basename $$cmd); $(MAKE) bin/$$cmd_name; done
+	go build -o bin/ ./cmd/...
 
-# Use `go install` to install commands
-install: clean
-	for cmd in cmd/*; do cmd_name=$$(basename $$cmd); go install ./cmd/$$cmd_name; done
+install:
+	go install ./cmd/...
 
 install-plugins:
 	@set -e; \

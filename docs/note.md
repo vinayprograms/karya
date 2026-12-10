@@ -62,6 +62,8 @@ $PROJECTS/
         └── ...
 ```
 
+The [pp browser planner](pp.md) works with these same files. Use `note myproject ls` to find a zettel after a browser save, or `note myproject edit <id>` to edit it in your usual editor. If you already have a browser editor open, reload it after a CLI change rather than submitting the old draft. Tasks can use independent inclusive schedule and deadline windows, for example `TODO: Review @s:2026-01-31..2026-02-02 @d:2026-02-05`.
+
 Each project note:
 - Has a unique timestamp-based ID (YYYYMMDDhhmmss format)
 - Lives in its own directory under `project/notes/`
