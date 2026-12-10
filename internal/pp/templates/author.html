@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Heading}}</title><body><a href="#main">Skip to main</a><nav aria-label="Project"><a href="{{.Back}}">Back to project context</a></nav><main id="main"><h1>{{.Heading}}</h1><p>{{.Context}}</p>{{if .Error}}<p role="alert" tabindex="-1" autofocus>{{.Error}}</p>{{end}}
+{{if .Conflict}}<h2>Latest source</h2><pre>{{.Latest}}</pre><h2>Your draft</h2><pre>{{.Draft}}</pre><p>Copy your changes, then open a fresh editor to merge them.</p>{{else}}
+<form method="post" action="{{.Save}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Create}}<input type="hidden" name="nonce" value="{{.Nonce}}">{{else}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
+{{if or .Task .Create}}<label>Title <input name="title" value="{{.Title}}" required></label>{{end}}
+{{if .Task}}<fieldset><legend>Task</legend><label>Status <select name="status">{{range .Statuses}}<option {{if eq . $.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label></fieldset>
+<fieldset><legend>Scheduled</legend>{{if .Existing}}<label><input type="checkbox" name="change_scheduled" value="1">Replace or clear schedule</label>{{end}}<label>Start <input type="date" name="scheduled_start" value="{{.ScheduledStart}}"></label><label>End <input type="date" name="scheduled_end" value="{{.ScheduledEnd}}"></label></fieldset>
+<fieldset><legend>Deadline</legend>{{if .Existing}}<label><input type="checkbox" name="change_deadline" value="1">Replace or clear deadline</label>{{end}}<label>Start <input type="date" name="deadline_start" value="{{.DeadlineStart}}"></label><label>End <input type="date" name="deadline_end" value="{{.DeadlineEnd}}"></label></fieldset>{{end}}
+{{if .Source}}<label>Markdown source <textarea name="source" rows="24">
+{{.Draft}}</textarea></label>{{end}}
+{{if .ShowPreview}}<h2>Source preview</h2><pre>{{.Draft}}</pre>{{end}}
+{{if .Preview}}<button type="submit" formaction="{{.Preview}}">Preview</button>{{end}} <button type="submit">Save</button></form>{{end}}<a href="{{.Back}}">Cancel</a></main></body></html>
