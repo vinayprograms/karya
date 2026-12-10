@@ -29,7 +29,9 @@ If another tab or a CLI saved first, copy your draft, reopen the current source 
 
 **Concurrent writers:** pp checks the source revision again immediately before replacing the file. Its lock coordinates pp requests, not independent CLI commands or editors. A write by another program between the final check and rename can still be overwritten; atomic replacement is not a filesystem-wide lock. Avoid simultaneous saves to the same zettel, and use backups or version control for recovery.
 
-**Platform:** pp's anchored file operations currently require Linux and a filesystem that supports them. Other platforms fail closed instead of using unchecked paths. Start pp from a controlling terminal so it can print its URL. This restriction concerns the planner, not the existing CLI tools.
+**Platform:** pp supports local storage on Linux and macOS. Start it from a controlling terminal so it can print its URL. Other platforms fail closed rather than using unchecked paths. Tailnet interface binding is separate and currently requires Linux.
+
+**Symlinks:** pp resolves symlinks on the host, not in the browser. The configured projects directory may itself be a symlink; its resolved directory is the storage boundary. Project, notes, zettel, and source links may point inside that boundary. For absolute links, use paths under the resolved directory; relative links are portable. A save through a source link updates the target without replacing the link. Links that escape the boundary are not served. The generated notes index is not written through a symlink.
 
 ## Local access (default)
 
