@@ -333,13 +333,20 @@ func StripLinePrefix(line string) (string, int) {
 	return line[i:], i
 }
 
+var (
+	basicRe    = regexp.MustCompile(`^([A-Z]+):\s*(.+)$`)
+	idRe       = regexp.MustCompile(`^\[([^\]]+)\]\s*`)
+	refRe      = regexp.MustCompile(`\s*\^([^ ]+)`)
+	tagRe      = regexp.MustCompile(`(?:^|\s)#([^ ]+)`)
+	assigneeRe = regexp.MustCompile(`\s*>>\s*(.+?)(?:\s*#|$)`)
+)
+
 // ParseLine parses a task line and returns a Task
 func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 	// Strip leading whitespace and optional bullet before matching keyword
 	stripped, _ := StripLinePrefix(line)
 
 	// First check for basic structure: KEYWORD: title
-	basicRe := regexp.MustCompile(`^([A-Z]+):\s*(.+)$`)
 	basicMatches := basicRe.FindStringSubmatch(stripped)
 	if len(basicMatches) == 0 {
 		return nil
@@ -382,7 +389,6 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 	}
 	// Extract task ID [id] - must be at the start of title
 	var id string
-	idRe := regexp.MustCompile(`^\[([^\]]+)\]\s*`)
 	if idMatch := idRe.FindStringSubmatch(title); len(idMatch) > 1 {
 		id = idMatch[1]
 		title = idRe.ReplaceAllString(title, "") // Remove from title
@@ -390,7 +396,6 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 
 	// Extract references (^id) - can appear multiple times
 	var references []string
-	refRe := regexp.MustCompile(`\s*\^([^ ]+)`)
 	refMatches := refRe.FindAllStringSubmatch(title, -1)
 	for _, match := range refMatches {
 		if len(match) > 1 {
@@ -403,7 +408,6 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 	// start-of-string before '#' so a URL fragment like "...page#section"
 	// isn't mistaken for a tag.
 	var tags []string
-	tagRe := regexp.MustCompile(`(?:^|\s)#([^ ]+)`)
 	tagMatches := tagRe.FindAllStringSubmatch(title, -1)
 	for _, match := range tagMatches {
 		if len(match) > 1 {
@@ -414,7 +418,6 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 
 	// Extract assignee (>> assignee)
 	var assignee string
-	assigneeRe := regexp.MustCompile(`\s*>>\s*(.+?)(?:\s*#|$)`)
 	if assigneeMatch := assigneeRe.FindStringSubmatch(title); len(assigneeMatch) > 1 {
 		assignee = strings.TrimSpace(assigneeMatch[1])
 		title = assigneeRe.ReplaceAllString(title, "") // Remove from title

@@ -42,6 +42,12 @@ type Schedule struct {
 	Anchor     time.Time
 }
 
+var (
+	warningRe    = regexp.MustCompile(`!(\d+)d$`)
+	recurrenceRe = regexp.MustCompile(`(\.\+|\+\+|\+)(\d+)([dwmyb])$`)
+	clockSpanRE  = regexp.MustCompile(`^(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?$`)
+)
+
 // ParseSchedule parses a date token (the part after @s: or @d:) into a Schedule.
 // Token grammar: DATE[TTIME][RECURRENCE][WARNING]
 // DATE: YYYY-MM-DD
@@ -67,14 +73,12 @@ func ParseSchedule(raw string) (*Schedule, error) {
 	s := &Schedule{Raw: raw}
 	remaining := raw
 
-	warningRe := regexp.MustCompile(`!(\d+)d$`)
 	if match := warningRe.FindStringSubmatch(remaining); len(match) > 0 {
 		days, _ := strconv.Atoi(match[1])
 		s.Warning = &WarningSpec{Days: days}
 		remaining = remaining[:len(remaining)-len(match[0])]
 	}
 
-	recurrenceRe := regexp.MustCompile(`(\.\+|\+\+|\+)(\d+)([dwmyb])$`)
 	if match := recurrenceRe.FindStringSubmatch(remaining); len(match) > 0 {
 		matchStart := strings.LastIndex(remaining, match[0])
 		if matchStart >= 10 {
@@ -116,7 +120,7 @@ func ParseSchedule(raw string) (*Schedule, error) {
 	s.Date = parsed
 	if len(remaining) > 0 && remaining[0] == 'T' {
 		remaining = remaining[1:]
-		timeParts := regexp.MustCompile(`^(\d{1,2}:\d{2})(?:-(\d{1,2}:\d{2}))?$`).FindStringSubmatch(remaining)
+		timeParts := clockSpanRE.FindStringSubmatch(remaining)
 		if timeParts == nil {
 			return nil, fmt.Errorf("invalid time %q", remaining)
 		}
