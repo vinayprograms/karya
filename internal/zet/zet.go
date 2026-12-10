@@ -292,6 +292,11 @@ func UpdateReadme(zetDir string) error {
 		return err
 	}
 
+	return os.WriteFile(filepath.Join(zetDir, "README.md"), RenderIndex(zettels), 0644)
+}
+
+// RenderIndex renders already ordered catalogue entries without filesystem access.
+func RenderIndex(zettels []Zettel) []byte {
 	var content strings.Builder
 	content.WriteString("# Index\n")
 
@@ -299,8 +304,7 @@ func UpdateReadme(zetDir string) error {
 		content.WriteString(fmt.Sprintf("* [%s](./%s/README.md) - %s\n", z.ID, z.ID, z.Title))
 	}
 
-	readmePath := filepath.Join(zetDir, "README.md")
-	return os.WriteFile(readmePath, []byte(content.String()), 0644)
+	return []byte(content.String())
 }
 
 func DeleteZettel(zetDir, zetID string) error {
