@@ -1,0 +1,84 @@
+package pp
+
+import (
+	"github.com/vinayprograms/karya/internal/config"
+	"github.com/vinayprograms/karya/internal/task"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+type authorSpan struct{ Class, Text string }
+
+var authorWords = regexp.MustCompile(`\S+`)
+var authorIssue = regexp.MustCompile(`^\[[A-Z]{2,}-[0-9]+\]$`)
+var authorTag = regexp.MustCompile(`^#[A-Za-z0-9_-]+`)
+var authorHistory = regexp.MustCompile(`^(?:CLOCK: .+|LOG\((?:[A-Z_]+ -> [A-Z_]+|scheduled|due)\): .+)`)
+
+func highlightAuthor(c *config.Config, source string, today time.Time) (out []authorSpan) {
+	for _, line := range strings.SplitAfter(source, "\n") {
+		at := 0
+		for _, word := range authorWords.FindAllStringIndex(line, -1) {
+			i, j := word[0], word[1]
+			if i < at {
+				continue
+			}
+			s := line[i:j]
+			class := ""
+			if strings.HasSuffix(s, ":") {
+				k := strings.TrimSuffix(s, ":")
+				switch task.KeywordStatus(c, k) {
+				case task.Active:
+					class = "active"
+				case task.InProgress:
+					class = "progress"
+				case task.Someday:
+					class = "someday"
+				case task.Events:
+					class = "event"
+				case task.Completed:
+					class = "complete"
+					j = len(strings.TrimSuffix(line, "\n"))
+				}
+			}
+			switch {
+			case class != "":
+			case authorHistory.MatchString(line[i:]):
+				class = "history"
+				j = len(strings.TrimSuffix(line, "\n"))
+			case s == ">>" && strings.HasPrefix(line[i:], ">> ") && strings.TrimSpace(line[j:]) != "":
+				class = "assignee"
+				j = len(strings.TrimSuffix(line, "\n"))
+			case authorIssue.MatchString(s):
+				class = "issue"
+			case authorTag.MatchString(s):
+				tag := authorTag.FindString(s)
+				class = "tag"
+				j = i + len(tag)
+				if slices.Contains(c.Todo.SpecialTags, tag) || slices.Contains(c.Todo.SpecialTags, tag[1:]) {
+					class = "special"
+				}
+			case strings.HasPrefix(s, "@s:") || strings.HasPrefix(s, "@d:") || len(s) > 1 && s[0] == '@' && s[1] >= '0' && s[1] <= '9':
+				class = "date"
+				value := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(s, "@"), "s:"), "d:")
+				if d, e := task.ParseSchedule(value); e == nil {
+					lo, hi := d.Bounds()
+					day := today.Format(time.DateOnly)
+					if day >= lo.Format(time.DateOnly) {
+						class = "current"
+						if day > hi.Format(time.DateOnly) {
+							class = "past"
+						}
+					}
+				}
+			default:
+				continue
+			}
+			out = append(out, authorSpan{"", line[at:i]}, authorSpan{class, line[i:j]})
+			at = j
+		}
+		out = append(out, authorSpan{"", line[at:]})
+	}
+	return out
+}

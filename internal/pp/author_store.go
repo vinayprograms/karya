@@ -191,6 +191,7 @@ func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, in
 			e = store.ErrTooLarge
 		} else if strings.HasPrefix(op, "preview") {
 			f.ShowPreview = true
+			f.Spans = highlightAuthor(a.cfg, f.Draft, time.Now())
 			_, f.Blocks, _ = (&storeReader{cfg: a.cfg}).parse(PlannerRef{}, store.Document{Bytes: []byte(b)}, time.Time{}, time.Time{})
 			return f, 200, ""
 		} else {
