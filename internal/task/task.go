@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -240,6 +241,11 @@ func ProcessFile(c *config.Config, filePath string) ([]*Task, error) {
 		}
 	}
 
+	return ParseSource(c, file, project, zettel, filePath)
+}
+
+// ParseSource parses the task hierarchy from already authenticated source bytes.
+func ParseSource(c *config.Config, file io.Reader, project, zettel, filePath string) ([]*Task, error) {
 	type stackFrame struct {
 		level int
 		task  *Task
@@ -249,6 +255,7 @@ func ProcessFile(c *config.Config, filePath string) ([]*Task, error) {
 	var stack []stackFrame
 	lineNum := 0
 	scanner := bufio.NewScanner(file)
+	scanner.Buffer(nil, 2<<20+1)
 	for scanner.Scan() {
 		lineNum++
 		line := scanner.Text()
@@ -1520,4 +1527,9 @@ func insertToken(line, token string) string {
 		return line[:loc[0]] + token + line[loc[0]:]
 	}
 	return line + token
+}
+
+// EditDateTokens changes only explicitly requested source date fields.
+func EditDateTokens(line, scheduled, due string, removeScheduled, removeDue bool) (string, error) {
+	return applyDateChanges(line, scheduled, due, removeScheduled, removeDue)
 }
