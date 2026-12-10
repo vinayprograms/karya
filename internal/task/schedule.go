@@ -483,19 +483,20 @@ func advanceDateInFile(t *Task, oldToken, newToken string, isScheduled bool) err
 		if t.RawTitle != "" && (!strings.HasPrefix(stripped, t.Keyword+":") || strings.TrimSpace(strings.TrimPrefix(stripped, t.Keyword+":")) != strings.TrimSpace(t.RawTitle)) {
 			return fmt.Errorf("task changed since loading; reload before advancing")
 		}
-		// Replace the date token on the located line.
-		if isScheduled {
-			if strings.Contains(line, "@s:"+oldToken) {
-				lines[lineNum-1] = strings.Replace(line, "@s:"+oldToken, "@s:"+newToken, 1)
-				found = true
-			} else if strings.Contains(line, "@"+oldToken) {
-				lines[lineNum-1] = strings.Replace(line, "@"+oldToken, "@"+newToken, 1)
-				found = true
+		for _, span := range dateSpans(line) {
+			if (span.field != "d") != isScheduled {
+				continue
 			}
-		} else if strings.Contains(line, "@d:"+oldToken) {
-			lines[lineNum-1] = strings.Replace(line, "@d:"+oldToken, "@d:"+newToken, 1)
+			if found {
+				return fmt.Errorf("ambiguous date field; cannot advance")
+			}
+			if span.value != oldToken {
+				return fmt.Errorf("date token changed; cannot advance")
+			}
+			lines[lineNum-1] = line[:span.end-len(span.value)] + newToken + line[span.end:]
 			found = true
 		}
+
 	}
 
 	if !found {
@@ -503,5 +504,10 @@ func advanceDateInFile(t *Task, oldToken, newToken string, isScheduled bool) err
 	}
 
 	newContent := strings.Join(lines, "\n")
-	return os.WriteFile(t.FilePath, []byte(newContent), 0644)
+	err = os.WriteFile(t.FilePath, []byte(newContent), 0644)
+	if err == nil {
+		stripped, _ := StripLinePrefix(lines[lineNum-1])
+		t.RawTitle = strings.TrimSpace(strings.TrimPrefix(stripped, t.Keyword+":"))
+	}
+	return err
 }

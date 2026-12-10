@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/vinayprograms/karya/internal/config"
@@ -62,17 +61,11 @@ func Refresh(cfg *config.Config, now time.Time) error {
 				failures = append(failures, fmt.Errorf("refresh event %q: %w", event.Title, err))
 				continue
 			}
-			prefix := "@d:"
 			if scheduled {
-				prefix = "@s:"
-				if !strings.Contains(event.RawTitle, prefix+token) {
-					prefix = "@"
-				}
 				event.ScheduledAt = replacement
 			} else {
 				event.DueAt = replacement
 			}
-			event.RawTitle = strings.Replace(event.RawTitle, prefix+token, prefix+replacement, 1)
 		}
 	}
 	return errors.Join(failures...)

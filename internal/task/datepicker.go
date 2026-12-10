@@ -171,6 +171,11 @@ func (dp *DatePicker) Update(key string) {
 		dp.Cancelled = true
 		return
 	case "enter":
+		clearing := dp.Field == FieldScheduled && dp.ClearedScheduled || dp.Field == FieldDue && dp.ClearedDue
+		if clearing {
+			dp.Confirmed = true
+			return
+		}
 		if dp.EndDate != nil && (dp.HasTime || dp.HasRecurrence || dp.HasWarning) {
 			dp.ErrorMsg = "A date range cannot have a time, recurrence or warning"
 			return

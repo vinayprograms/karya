@@ -195,13 +195,14 @@ func addAgendaEntries(c *config.Config, t *Task, dateToken string, isDeadline bo
 		if first.Before(start) {
 			first = start
 		}
-		completed := t.IsCompleted(c)
+		status := t.Status(c)
+		completed := status == Completed
 		warning := isDeadline && today.Before(last) && !today.Before(last.AddDate(0, 0, -c.Schedule.DefaultWarningDays))
 		for day := first; !day.After(last) && !day.After(end); day = day.AddDate(0, 0, 1) {
 			deadline := isDeadline && day.Equal(last)
 			dayMap[day] = append(dayMap[day], AgendaItem{Task: t, Date: day, Schedule: sched, IsCompleted: completed, Warning: warning, DueWindow: isDeadline && !deadline, IsDeadline: deadline})
 		}
-		if includeOverdue && !completed && !t.Event(c) && last.Before(today) && !today.Before(start) && !today.After(end) {
+		if includeOverdue && (status == Active || status == InProgress) && last.Before(today) && !today.Before(start) && !today.After(end) {
 			dayMap[today] = append(dayMap[today], AgendaItem{Task: t, Date: last, Schedule: sched, IsOverdue: true, IsDeadline: isDeadline})
 		}
 		return

@@ -96,9 +96,11 @@ func TestWindowAgenda(t *testing.T) {
 	defer func() { time.Local = saved }()
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, zone) }
 	cfg := fixture(t, "")
+	cfg.Todo.Someday = []string{"LATER"}
+	cfg.Todo.InProgress = []string{"DOING"}
 	cfg.Schedule.DefaultWarningDays = 2
 	const raw = "2026-03-07..2026-03-09"
-	for _, kw := range []string{"TODO", "DONE", "MEETING"} {
+	for _, kw := range []string{"TODO", "DONE", "MEETING", "LATER", "DOING"} {
 		for _, over := range []bool{false, true} {
 			items := map[time.Time][]AgendaItem{}
 			item := &Task{Keyword: kw}
@@ -111,7 +113,7 @@ func TestWindowAgenda(t *testing.T) {
 					t.Fatal(i, rows)
 				}
 			}
-			if (len(items[day(10)]) == 2) != (over && kw == "TODO") {
+			if (len(items[day(10)]) == 2) != (over && (kw == "TODO" || kw == "DOING")) {
 				t.Fatal(kw, over, items)
 			}
 		}
@@ -161,6 +163,12 @@ func TestWindowPicker(t *testing.T) {
 		t.Fatal(s)
 	}
 	p.Update("backspace")
+	p.Confirmed = false
+	p.HasWarning = true
+	p.Update("enter")
+	if !p.Confirmed {
+		t.Fatal("clearing must ignore incompatible controls")
+	}
 	_, _, remove, _ := p.Result()
 	if !remove {
 		t.Fatal("not cleared")
@@ -274,5 +282,28 @@ func TestJiraPointUpdateAndAmbiguity(t *testing.T) {
 	line, err := EditDateTokens("TODO: unchanged", "", window, false, false)
 	if err != nil || line != "TODO: unchanged @d:"+window {
 		t.Fatal(err, line)
+	}
+}
+
+func TestAdvanceTargetsExactDateField(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		ok   bool
+	}{{"TODO: mail user@s:2024-03-01+1w @s:2024-03-01+1w", true}, {"TODO: duplicates @s:2024-03-01+1w @s:2024-03-01+1w", false}, {"TODO: changed @s:2024-03-01+1w!3d", false}} {
+		cfg := fixture(t, tc.line+"\n")
+		item := ParseLine(cfg, tc.line, "", "", cfg.GetInboxFilePath())
+		item.LineNum = 1
+		err := advanceDateInFile(item, "2024-03-01+1w", "2024-03-08+1w", true)
+		if (err == nil) != tc.ok {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(item.FilePath)
+		want := tc.line
+		if tc.ok {
+			want = strings.TrimSuffix(want, "2024-03-01+1w") + "2024-03-08+1w"
+		}
+		if string(data) != want+"\n" || item.RawTitle != strings.TrimPrefix(want, "TODO: ") {
+			t.Fatal(item, string(data))
+		}
 	}
 }
