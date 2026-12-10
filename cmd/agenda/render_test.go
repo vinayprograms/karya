@@ -41,3 +41,17 @@ func TestRenderingPreservesStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowLabels(t *testing.T) {
+	const raw = "2026-04-01..2026-04-03"
+	sched, err := task.ParseSchedule(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Scheduled", "Due window", "Deadline"} {
+		item := task.AgendaItem{Schedule: sched, Date: sched.Date, DueWindow: label == "Due window", IsDeadline: label == "Deadline"}
+		if got := (model{}).formatScheduleInfo(item); got != label+" "+raw {
+			t.Fatal(got)
+		}
+	}
+}
