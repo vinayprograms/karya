@@ -81,3 +81,58 @@ func (a *authorService) child(d store.Document, z, id, line, sep string) (string
 	}
 	return "", store.ErrConflict
 }
+
+// Replace metadata only when the original tokens can be located uniquely. All
+// intervening prose, whitespace, date tokens and line prefix remain untouched.
+func (a *authorService) metadata(line string, f AuthorForm) (string, error) {
+	bad := errors.New("Ambiguous metadata; use Edit source.")
+	old := task.ParseLine(a.cfg, line, "", "", "")
+	if old == nil {
+		return "", bad
+	}
+	if _, err := f.newLine(); err != nil {
+		return "", err
+	}
+	tokens := []string{}
+	if old.ID != "" {
+		tokens = append(tokens, "["+old.ID+"]")
+	}
+	for _, s := range old.Tags {
+		tokens = append(tokens, "#"+s)
+	}
+	for _, s := range old.References {
+		tokens = append(tokens, "^"+s)
+	}
+	if old.Assignee != "" {
+		tokens = append(tokens, ">> "+old.Assignee)
+	}
+	for _, token := range tokens {
+		needle := " " + token
+		i := strings.Index(line, needle)
+		if i < 0 || strings.Count(line, needle) != 1 {
+			return "", bad
+		}
+		end := i + len(needle)
+		if end < len(line) && line[end] != 32 && line[end] != 9 {
+			return "", bad
+		}
+		line = line[:i] + line[end:]
+	}
+	if f.TaskID != "" {
+		i := strings.Index(line, old.Keyword+":") + len(old.Keyword) + 1
+		line = line[:i] + " [" + f.TaskID + "]" + line[i:]
+	}
+	for _, pair := range [][2]string{{"^", f.Dependencies}, {"#", f.Tags}} {
+		for _, s := range strings.Fields(pair[1]) {
+			line += " " + pair[0] + s
+		}
+	}
+	if f.Assignee != "" {
+		line += " >> " + f.Assignee
+	}
+	parsed := task.ParseLine(a.cfg, line, "", "", "")
+	if parsed == nil || parsed.Title != old.Title || parsed.ID != f.TaskID || parsed.Assignee != f.Assignee || strings.Join(parsed.Tags, " ") != strings.Join(strings.Fields(f.Tags), " ") || strings.Join(parsed.References, " ") != strings.Join(strings.Fields(f.Dependencies), " ") {
+		return "", bad
+	}
+	return line, nil
+}

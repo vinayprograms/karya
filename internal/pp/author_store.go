@@ -105,6 +105,10 @@ func (a *authorService) form(r *http.Request, op string) (AuthorForm, store.Docu
 			x := task.ParseLine(a.cfg, line, "", "", "")
 			if x != nil {
 				idx = i
+				f.TaskID = x.ID
+				f.Assignee = x.Assignee
+				f.Tags = strings.Join(x.Tags, " ")
+				f.Dependencies = strings.Join(x.References, " ")
 				f.Status = x.Keyword
 				f.Title = x.Title
 				f.ScheduledStart, f.ScheduledEnd, _ = strings.Cut(x.ScheduledAt, "..")
@@ -136,6 +140,7 @@ func (a *authorService) OpenAuthor(r *http.Request, op string) (AuthorForm, int)
 func (a *authorService) SubmitAuthor(r *http.Request, op string) (AuthorForm, int, string) {
 	f, d, idx, n := a.form(r, op)
 	v := r.PostForm
+	f.ChangeMetadata = v.Get("change_metadata") == "1"
 	f.ChangeScheduled = v.Get("change_scheduled") == "1"
 	f.ChangeDeadline = v.Get("change_deadline") == "1"
 	p, z := r.PathValue("p"), r.PathValue("z")
@@ -252,6 +257,13 @@ func (a *authorService) patch(f *AuthorForm, d store.Document, idx int, oldTitle
 		if strings.HasSuffix(line, "\r") {
 			cr = "\r"
 			line = strings.TrimSuffix(line, cr)
+		}
+		if f.ChangeMetadata {
+			var err error
+			line, err = a.metadata(line, *f)
+			if err != nil {
+				return "", err
+			}
 		}
 		if f.Status != oldStatus {
 			items, err := task.ParseSource(a.cfg, strings.NewReader(string(d.Bytes)), "", "", "")

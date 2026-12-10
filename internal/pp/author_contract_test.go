@@ -96,4 +96,32 @@ func TestAuthorContract(t *testing.T) {
 			t.Fatal("unexpected parent")
 		}
 	}
+
+	meta := AuthorForm{ChangeMetadata: true, TaskID: "new", Tags: "red blue", Assignee: "R", Dependencies: "q"}
+	original := "  - TODO: [old] ok @d:2026-06-02 ^p #gray >> Sam"
+	out, err := svc.metadata(original, meta)
+	if err != nil || out != "  - TODO: [new] ok @d:2026-06-02 ^q #red #blue >> R" {
+		t.Fatal(out, err)
+	}
+	for _, raw := range []string{"text", "TODO: ok #repeat #repeat", "TODO: ok #one #oneish", "TODO: ok>>Sam", "TODO: [id]attached"} {
+		if _, err := svc.metadata(raw, meta); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	meta.Tags = "invalid!"
+	if _, err := svc.metadata(original, meta); err == nil {
+		t.Fatal("invalid tag accepted")
+	}
+	meta.Tags = ""
+	meta.Assignee = "Sam #extra"
+	if _, err := svc.metadata(original, meta); err == nil {
+		t.Fatal("ambiguous assignment accepted")
+	}
+	r.SetPathValue("t", AuthorTaskID("z", "rev", 1, original))
+	m.Bytes = []byte(original)
+	r.PostForm.Set("change_metadata", "1")
+	_, n, _ = a.SubmitAuthor(r, "save-task")
+	if n != 422 {
+		t.Fatal(n)
+	}
 }
