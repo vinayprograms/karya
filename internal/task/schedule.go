@@ -352,7 +352,7 @@ func CompleteRecurringTask(t *Task, c *config.Config, targetKeyword string) (adv
 	// Try scheduled date first, then due date
 	dateField := t.ScheduledAt
 	isScheduled := true
-	if dateField == "" {
+	if scheduled, err := ParseSchedule(dateField); dateField == "" || (err == nil && scheduled.EndDate != nil) {
 		dateField = t.DueAt
 		isScheduled = false
 	}

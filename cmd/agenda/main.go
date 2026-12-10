@@ -1901,6 +1901,15 @@ func (m model) formatScheduleInfo(item task.AgendaItem) string {
 		return item.Date.Format("15:04")
 	}
 
+	if item.Schedule != nil && item.Schedule.EndDate != nil {
+		label := "Scheduled"
+		if item.DueWindow {
+			label = "Due window"
+		} else if item.IsDeadline {
+			label = "Deadline"
+		}
+		return label + " " + item.Schedule.FormatToken()
+	}
 	if itemDay.Equal(today) {
 		if item.IsDeadline {
 			return "Due today"

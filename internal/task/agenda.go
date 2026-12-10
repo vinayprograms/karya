@@ -17,6 +17,7 @@ type AgendaItem struct {
 	EndTime     time.Time
 	IsOverdue   bool
 	IsDeadline  bool
+	DueWindow   bool
 	Warning     bool
 	ClockActive bool
 	Schedule    *Schedule
@@ -104,7 +105,7 @@ func QueryAgenda(c *config.Config, start, end time.Time, includeOverdue bool) ([
 			continue
 		}
 		dateField := t.ScheduledAt
-		if dateField == "" {
+		if scheduled, err := ParseSchedule(dateField); dateField == "" || (err == nil && scheduled.EndDate != nil) {
 			dateField = t.DueAt
 		}
 		sched, err := ParseSchedule(dateField)
@@ -192,6 +193,22 @@ func addAgendaEntries(c *config.Config, t *Task, dateToken string, isDeadline bo
 		return
 	}
 
+	if sched.EndDate != nil {
+		first, last := sched.Bounds()
+		if first.Before(start) {
+			first = start
+		}
+		completed := t.IsCompleted(c)
+		warning := isDeadline && today.Before(last) && !today.Before(last.AddDate(0, 0, -c.Schedule.DefaultWarningDays))
+		for day := first; !day.After(last) && !day.After(end); day = day.AddDate(0, 0, 1) {
+			deadline := isDeadline && day.Equal(last)
+			dayMap[day] = append(dayMap[day], AgendaItem{Task: t, Date: day, Schedule: sched, IsCompleted: completed, Warning: warning, DueWindow: isDeadline && !deadline, IsDeadline: deadline})
+		}
+		if includeOverdue && !completed && !t.Event(c) && last.Before(today) && !today.Before(start) && !today.After(end) {
+			dayMap[today] = append(dayMap[today], AgendaItem{Task: t, Date: last, Schedule: sched, IsOverdue: true, IsDeadline: isDeadline})
+		}
+		return
+	}
 	if sched.Rule != "" {
 		transitions, _ := ParseStateTransitions(t)
 		for _, occurrence := range sched.ExpandOccurrences(start, end) {

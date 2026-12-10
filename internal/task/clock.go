@@ -276,7 +276,7 @@ func QueryClockTable(c *config.Config, start, end time.Time) (*ClockTable, error
 
 		// Check if this recurring task was completed during the view range
 		dateField := t.ScheduledAt
-		if dateField == "" {
+		if scheduled, err := ParseSchedule(dateField); dateField == "" || (err == nil && scheduled.EndDate != nil) {
 			dateField = t.DueAt
 		}
 		if !t.Event(c) && dateField != "" {

@@ -1595,6 +1595,11 @@ function selectAgendaItem(id) {
 let draggedEventId = null;
 
 function agendaDragStart(e, eventId) {
+  // Drag edits address a task, not a particular field or window day.
+  if (agendaData.some(item => item.id === eventId && item.sourceToken)) {
+    e.preventDefault();
+    return;
+  }
   draggedEventId = eventId;
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', eventId);

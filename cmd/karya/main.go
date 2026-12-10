@@ -267,12 +267,14 @@ func handleTaskScheduleUpdate(w http.ResponseWriter, r *http.Request) {
 // --- Agenda ---
 
 type agendaItemJSON struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Date  string `json:"date"`
-	Start string `json:"start"`
-	End   string `json:"end"`
-	Type  string `json:"type"`
+	SourceToken string `json:"sourceToken,omitempty"`
+	DateField   string `json:"dateField,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Date        string `json:"date"`
+	Start       string `json:"start"`
+	End         string `json:"end"`
+	Type        string `json:"type"`
 }
 
 func handleAgenda(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +332,15 @@ func handleAgenda(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			result = append(result, agendaItemJSON{
+			source, field := "", ""
+			if item.Schedule != nil && item.Schedule.EndDate != nil {
+				source = item.Schedule.Raw
+				field = "scheduled"
+				if item.DueWindow || item.IsDeadline {
+					field = "due"
+				}
+			}
+			result = append(result, agendaItemJSON{SourceToken: source, DateField: field,
 				ID:    taskID(item.Task),
 				Title: item.Task.Title,
 				Date:  dateStr,
