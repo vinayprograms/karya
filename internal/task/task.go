@@ -348,6 +348,31 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 	rawTitle := basicMatches[2]
 	title := rawTitle
 
+	var scheduledAt, dueAt, bare string
+	spans := dateSpans(title)
+	for _, token := range spans {
+		switch token.field {
+		case "s":
+			if scheduledAt == "" {
+				scheduledAt = token.value
+			}
+		case "d":
+			if dueAt == "" {
+				dueAt = token.value
+			}
+		default:
+			if bare == "" {
+				bare = token.value
+			}
+		}
+	}
+	if scheduledAt == "" {
+		scheduledAt = bare
+	}
+	for i := len(spans) - 1; i >= 0; i-- {
+		span := spans[i]
+		title = title[:span.sep] + title[span.end:]
+	}
 	// Extract task ID [id] - must be at the start of title
 	var id string
 	idRe := regexp.MustCompile(`^\[([^\]]+)\]\s*`)
@@ -386,34 +411,6 @@ func ParseLine(c *config.Config, line, project, zettel, filePath string) *Task {
 	if assigneeMatch := assigneeRe.FindStringSubmatch(title); len(assigneeMatch) > 1 {
 		assignee = strings.TrimSpace(assigneeMatch[1])
 		title = assigneeRe.ReplaceAllString(title, "") // Remove from title
-	}
-
-	// Extract dates (@date, @s:date, @d:date). Same boundary requirement as
-	// tags: '@' must follow a space or start-of-string, so an embedded
-	// "user@example.com" or similar isn't mistaken for a date marker.
-	var scheduledAt, dueAt string
-
-	// Match @s:date pattern
-	scheduledRe := regexp.MustCompile(`(?:^|\s)@s:([^ ]+)`)
-	if scheduledMatch := scheduledRe.FindStringSubmatch(title); len(scheduledMatch) > 1 {
-		scheduledAt = scheduledMatch[1]
-		title = scheduledRe.ReplaceAllString(title, "") // Remove from title
-	}
-
-	// Match @d:date pattern
-	dueRe := regexp.MustCompile(`(?:^|\s)@d:([^ ]+)`)
-	if dueMatch := dueRe.FindStringSubmatch(title); len(dueMatch) > 1 {
-		dueAt = dueMatch[1]
-		title = dueRe.ReplaceAllString(title, "") // Remove from title
-	}
-
-	// Match simple @date pattern (treat as scheduled date if no explicit @s:date)
-	dateRe := regexp.MustCompile(`(?:^|\s)@([^ :]+)`)
-	if dateMatch := dateRe.FindStringSubmatch(title); len(dateMatch) > 1 {
-		if scheduledAt == "" { // Only use it if no explicit @s:date was found
-			scheduledAt = dateMatch[1]
-		}
-		title = dateRe.ReplaceAllString(title, "") // Always remove from title
 	}
 
 	return &Task{
@@ -1414,27 +1411,19 @@ func SetTaskDate(t *Task, scheduledAt, dueAt string, removeScheduled, removeDue 
 		}
 	}
 	previousTokens := map[string]string{"scheduled": t.ScheduledAt, "due": t.DueAt}
-	lines[lineNum-1] = applyDateChanges(lines[lineNum-1], scheduledAt, dueAt, removeScheduled, removeDue)
-	updated := ParseLine(&config.Config{Todo: config.Todo{Active: []string{t.Keyword}}}, lines[lineNum-1], t.Project, t.Zettel, t.FilePath)
-	if updated != nil {
-		t.RawTitle = updated.RawTitle
+	lines[lineNum-1], err = applyDateChanges(lines[lineNum-1], scheduledAt, dueAt, removeScheduled, removeDue)
+	if err != nil {
+		return err
 	}
-	t.LineNum = lineNum
-
+	updated := ParseLine(&config.Config{Todo: config.Todo{Active: []string{t.Keyword}}}, lines[lineNum-1], t.Project, t.Zettel, t.FilePath)
 	if err := os.WriteFile(t.FilePath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 
-	if scheduledAt != "" {
-		t.ScheduledAt = scheduledAt
-	} else if removeScheduled {
-		t.ScheduledAt = ""
+	if updated != nil {
+		t.RawTitle, t.ScheduledAt, t.DueAt = updated.RawTitle, updated.ScheduledAt, updated.DueAt
 	}
-	if dueAt != "" {
-		t.DueAt = dueAt
-	} else if removeDue {
-		t.DueAt = ""
-	}
+	t.LineNum = lineNum
 	for _, field := range []string{"scheduled", "due"} {
 		token := scheduledAt
 		if field == "due" {
@@ -1460,65 +1449,67 @@ func SetTaskDate(t *Task, scheduledAt, dueAt string, removeScheduled, removeDue 
 	return nil
 }
 
-// applyDateChanges modifies date tokens on a task line.
-func applyDateChanges(line, scheduledAt, dueAt string, removeScheduled, removeDue bool) string {
-	scheduledExplicitRe := regexp.MustCompile(`\s*@s:[^\s]+`)
-	dueRe := regexp.MustCompile(`\s*@d:[^\s]+`)
-
-	if removeScheduled {
-		line = scheduledExplicitRe.ReplaceAllString(line, "")
-		// Remove bare @date only if no @s: was found (already removed above)
-		if !scheduledExplicitRe.MatchString(line) {
-			line = removeBareScheduledDate(line)
-		}
-	} else if scheduledAt != "" {
-		newToken := " @s:" + scheduledAt
-		if loc := scheduledExplicitRe.FindStringIndex(line); loc != nil {
-			line = line[:loc[0]] + newToken + line[loc[1]:]
-		} else if loc := findBareScheduledDate(line); loc != nil {
-			line = line[:loc[0]] + newToken + line[loc[1]:]
-		} else {
-			line = insertToken(line, newToken)
-		}
-	}
-
-	if removeDue {
-		line = dueRe.ReplaceAllString(line, "")
-	} else if dueAt != "" {
-		newToken := " @d:" + dueAt
-		if loc := dueRe.FindStringIndex(line); loc != nil {
-			line = line[:loc[0]] + newToken + line[loc[1]:]
-		} else {
-			line = insertToken(line, newToken)
-		}
-	}
-
-	return line
+type dateSpan struct {
+	sep, start, end int
+	field, value    string
 }
 
-// findBareScheduledDate finds a bare @DATE token (not @s: or @d:) in the line.
-func findBareScheduledDate(line string) []int {
-	re := regexp.MustCompile(`\s*@([^\s:][^\s]*)`)
-	matches := re.FindAllStringIndex(line, -1)
-	for _, loc := range matches {
-		substr := line[loc[0]:loc[1]]
-		// Skip if it's @s: or @d:
-		trimmed := strings.TrimLeft(substr, " \t")
-		if strings.HasPrefix(trimmed, "@s:") || strings.HasPrefix(trimmed, "@d:") {
+var dateMetadata = regexp.MustCompile(`(?:^|\s)(@([^\s]+))`)
+
+func dateSpans(line string) []dateSpan {
+	var spans []dateSpan
+	for _, m := range dateMetadata.FindAllStringSubmatchIndex(line, -1) {
+		v := line[m[4]:m[5]]
+		field := ""
+		switch {
+		case strings.HasPrefix(v, "s:") || strings.HasPrefix(v, "d:"):
+			field, v = v[:1], v[2:]
+		case strings.Contains(v, "..") || strings.Contains(v, ":"):
+			if _, err := ParseSchedule(v); err != nil {
+				continue
+			}
+		}
+		if v != "" {
+			spans = append(spans, dateSpan{m[0], m[2], m[3], field, v})
+		}
+	}
+	return spans
+}
+func applyDateChanges(line, scheduledAt, dueAt string, removeScheduled, removeDue bool) (string, error) {
+	suffix := ""
+	if strings.HasSuffix(line, "\r") {
+		suffix = "\r"
+		line = strings.TrimSuffix(line, suffix)
+	}
+	for _, edit := range []struct {
+		field, value string
+		remove       bool
+	}{{"s", scheduledAt, removeScheduled}, {"d", dueAt, removeDue}} {
+		if edit.value == "" && !edit.remove {
 			continue
 		}
-		return loc
+		var matched []dateSpan
+		for _, span := range dateSpans(line) {
+			if span.field == edit.field || (span.field == "" && edit.field == "s") {
+				matched = append(matched, span)
+			}
+		}
+		if len(matched) > 1 {
+			return "", fmt.Errorf("ambiguous @%s date tokens", edit.field)
+		}
+		token := "@" + edit.field + ":" + edit.value
+		if len(matched) == 1 {
+			m := matched[0]
+			if edit.remove {
+				line = line[:m.sep] + line[m.end:]
+			} else {
+				line = line[:m.start] + token + line[m.end:]
+			}
+		} else if !edit.remove {
+			line = insertToken(line, " "+token)
+		}
 	}
-	return nil
-}
-
-// removeBareScheduledDate removes a bare @DATE token from the line.
-func removeBareScheduledDate(line string) string {
-	loc := findBareScheduledDate(line)
-	if loc == nil {
-		return line
-	}
-	return line[:loc[0]] + line[loc[1]:]
+	return line + suffix, nil
 }
 
 // insertToken inserts a date token before trailing metadata (#tag, >> assignee, ^ref).

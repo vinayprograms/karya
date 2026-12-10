@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/vinayprograms/karya/internal/config"
 	"github.com/vinayprograms/karya/internal/jira"
@@ -160,8 +161,12 @@ func updateExistingTask(cfg *config.Config, t *Task, issue *jira.Issue, allIssue
 
 	// Update due date
 	if issue.Fields.DueDate != "" {
-		if t.DueAt != issue.Fields.DueDate {
-			if err := setDueDate(t, issue.Fields.DueDate); err != nil {
+		if sched, err := ParseSchedule(t.DueAt); err == nil && sched.EndDate != nil {
+			if sched.EndDate.Format(time.DateOnly) != issue.Fields.DueDate {
+				return fmt.Errorf("%s: local due window %s conflicts with Jira due date %s", issue.Key, t.DueAt, issue.Fields.DueDate)
+			}
+		} else if t.DueAt != issue.Fields.DueDate {
+			if err := SetTaskDate(t, "", issue.Fields.DueDate, false, false); err != nil {
 				return err
 			}
 		}
@@ -290,34 +295,6 @@ func updateTaskContent(t *Task, issue *jira.Issue, allIssues map[string]*jira.Is
 
 func buildFinalBlock(issue *jira.Issue, siteURL string) []string {
 	return []string{fmt.Sprintf("  - %s", jiraTicketURL(siteURL, issue.Key))}
-}
-
-func setDueDate(t *Task, date string) error {
-	if t.FilePath == "" || t.LineNum == 0 {
-		return nil
-	}
-
-	data, err := os.ReadFile(t.FilePath)
-	if err != nil {
-		return err
-	}
-	lines := strings.Split(string(data), "\n")
-	if t.LineNum > len(lines) {
-		return nil
-	}
-
-	line := lines[t.LineNum-1]
-
-	// Replace existing @d: or append
-	dueRe := regexp.MustCompile(`@d:[^ ]+`)
-	if dueRe.MatchString(line) {
-		line = dueRe.ReplaceAllString(line, "@d:"+date)
-	} else {
-		line = line + " @d:" + date
-	}
-
-	lines[t.LineNum-1] = line
-	return os.WriteFile(t.FilePath, []byte(strings.Join(lines, "\n")), 0644)
 }
 
 func appendLineAfterTask(t *Task, text string) error {
