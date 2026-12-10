@@ -66,6 +66,7 @@ type plannerRow struct {
 	Heading bool
 }
 type plannerPage struct {
+	Generation string
 	Notice                                                                             string
 	Notice                                                                             string
 	Kind, Title, Base, DocURL, Prev, Next, Earlier, Later, Today, List, Agenda, Export string
@@ -84,6 +85,7 @@ const planPath = "/projects/{p}"
 // NewPlanner registers the read-only pages and then mounts optional authoring and export routes.
 func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
+	generation := registerRefresh(mux, reader)
 	mux.HandleFunc("GET /static/planner.css", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := plannerFiles.ReadFile("static/planner.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -95,7 +97,7 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 	for kind, path := range map[string]string{"chooser": "/{$}", "plan": planPath, "zettels": planPath + "/zettels", "document": planPath + "/zettels/{z}"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			p, z := r.PathValue("p"), r.PathValue("z")
-			v := plannerPage{Kind: kind, Title: "Projects", Base: "/projects/" + p}
+			v := plannerPage{Generation: generation(), Kind: kind, Title: "Projects", Base: "/projects/" + p}
 			var err error
 			switch kind {
 			case "chooser":
