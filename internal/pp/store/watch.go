@@ -14,6 +14,9 @@ import (
 // Generation is an invalidation hint, not a document revision or write precondition.
 func (s *Store) Generation() uint64 { s.mu.Lock(); defer s.mu.Unlock(); return s.generation }
 
+var newWatcher = fsnotify.NewWatcher
+var addWatch = (*fsnotify.Watcher).Add
+
 type watchEntry struct {
 	f     *os.File
 	path  string
@@ -32,7 +35,7 @@ func (w *watchSet) add(f *os.File, depth int, next map[key]watchEntry) error {
 		return nil
 	}
 	path := fmt.Sprintf("/proc/self/fd/%d", f.Fd())
-	if e := w.w.Add(path); e != nil {
+	if e := addWatch(w.w, path); e != nil {
 		f.Close()
 		return ErrUnavailable
 	}
@@ -135,7 +138,7 @@ func (w *watchSet) relevant(event fsnotify.Event) bool {
 // Watch monitors the authorized directory hierarchy until ctx is canceled.
 // Every error on the event stream (including overflow) triggers full discovery.
 func (s *Store) Watch(ctx context.Context) error {
-	w, e := fsnotify.NewWatcher()
+	w, e := newWatcher()
 	if e != nil {
 		return ErrUnavailable
 	}

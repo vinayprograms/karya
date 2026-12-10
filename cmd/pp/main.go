@@ -33,15 +33,6 @@ func run(ctx context.Context, terminal io.Writer) error {
 		return errors.New("cannot open configured projects directory")
 	}
 	defer s.Close()
-	watchCtx, stopWatch := context.WithCancel(ctx)
-	watchDone := make(chan struct{})
-	go func() {
-		defer close(watchDone)
-		if s.Watch(watchCtx) != nil {
-			fmt.Fprintln(terminal, "Live change notifications unavailable; refresh manually.")
-		}
-	}()
-	defer func() { stopWatch(); <-watchDone }()
 	reader := pp.NewStoreReader(s, cfg)
 	author := pp.NewAuthorBackend(s, cfg)
 	app := pp.NewPlanner(reader, time.Now, pp.MountExport(reader, time.Now), func(mux *http.ServeMux) { pp.RegisterAuthorRoutes(mux, author) })
@@ -50,10 +41,22 @@ func run(ctx context.Context, terminal io.Writer) error {
 	if _, err = fmt.Fprintln(terminal, origin); err != nil {
 		return err
 	}
+	defer startWatching(ctx, terminal, s.Watch)()
 	stop := context.AfterFunc(ctx, func() { srv.Close() })
 	defer stop()
 	err = srv.Serve(l)
 	return serveResult(err)
+}
+func startWatching(ctx context.Context, terminal io.Writer, watch func(context.Context) error) func() {
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		if watch(watchCtx) != nil {
+			fmt.Fprintln(terminal, "Live change notifications unavailable; refresh manually.")
+		}
+	}()
+	return func() { stopWatch(); <-watchDone }
 }
 func serveResult(err error) error {
 	if errors.Is(err, http.ErrServerClosed) {
