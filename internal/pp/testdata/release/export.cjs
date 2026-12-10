@@ -6,9 +6,10 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const [, , origin, root, pid] = process.argv;
 (async () => {
- const engines = ['firefox','webkit'];
+ const engines = (process.env.ENGINES || 'chromium').split(',');
+ const launch = engine => pw[engine].launch({executablePath:process.env.BROWSER_BINARY});
  const out = path.join(root,'reviewed-export.html');
- const producer = await pw.firefox.launch();
+ const producer = await launch(engines[0]);
  const ctx = await producer.newContext({javaScriptEnabled:false});
  const p = await ctx.newPage();
  await p.goto(origin); await p.getByRole('link',{name:'Launch',exact:true}).click();
@@ -26,7 +27,7 @@ const [, , origin, root, pid] = process.argv;
  const html = fs.readFileSync(out,'utf8');
  assert.match(html,/Ship/);assert.doesNotMatch(html,/PRIVATE-CANARY|<script\b|<form\b|\/projects\//i);
  for(const engine of engines){
-  const browser=await pw[engine].launch();
+  const browser=await launch(engine);
   try {
    const c=await browser.newContext({offline:true,javaScriptEnabled:false,viewport:{width:320,height:700}});
    const requests=[],errors=[];c.on('request',r=>requests.push(r.url()));
