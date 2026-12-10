@@ -20,6 +20,9 @@ import (
 	"github.com/vinayprograms/karya/internal/zet"
 )
 
+var readSource = io.ReadAll
+var readNames = (*os.File).Readdirnames
+
 const MaxBytes = 2 << 20
 
 var (
@@ -102,7 +105,7 @@ func names(f *os.File) ([]string, error) {
 		return nil, ErrUnavailable
 	}
 	defer d.Close()
-	n, e := d.Readdirnames(-1)
+	n, e := readNames(d, -1)
 	if e != nil {
 		return nil, ErrUnavailable
 	}
@@ -201,7 +204,7 @@ func load(d *os.File, n string) (*target, error) {
 		return nil, ErrNotFound
 	}
 	t := &target{notes: a, parent: p, leaf: f, lineage: [3]key{identity(a), identity(p), identity(f)}}
-	b, e := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	b, e := readSource(io.LimitReader(f, MaxBytes+1))
 	if e != nil {
 		t.close()
 		return nil, ErrUnavailable
@@ -414,20 +417,22 @@ func (s *Store) CreateZettel(pid, ttl string) (Result, error) {
 		defer q.Close()
 		f, e := exclusive(q, "README.md")
 		if e != nil {
+			cleanDirectory(a, n, q)
 			return Result{}, ErrUnavailable
 		}
 		k := identity(f)
 		_, e = f.Write(b)
 		if e == nil {
-			e = f.Sync()
+			e = syncFile(f)
 		}
 		ce := f.Close()
 		if e != nil || ce != nil {
 			cleanup(q, "README.md", k)
+			cleanDirectory(a, n, q)
 			return Result{}, ErrUnavailable
 		}
 		r := Result{FileID: s.id(), Revision: revision(b)}
-		if q.Sync() != nil || a.Sync() != nil || d.Sync() != nil {
+		if syncDir(q) != nil || syncDir(a) != nil || syncDir(d) != nil {
 			r.Warnings = []string{"source saved; directory sync failed"}
 		}
 		p.files[n] = record{r.FileID, [3]key{identity(a), identity(q), k}}

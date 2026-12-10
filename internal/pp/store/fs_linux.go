@@ -9,9 +9,16 @@ import (
 	"strings"
 )
 
+var openSlash = os.Open
+var syncDir = (*os.File).Sync
+var syncFile = (*os.File).Sync
+var openAt = unix.Openat
+var makeDir = unix.Mkdirat
+var renameAt = unix.Renameat
+
 func fd(f *os.File) int { return int(f.Fd()) }
 func at(p *os.File, n string, flags int) (*os.File, error) {
-	v, e := unix.Openat(fd(p), n, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	v, e := openAt(fd(p), n, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
 	if e != nil {
 		return nil, e
 	}
@@ -22,7 +29,7 @@ func openRoot(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, ErrUnavailable
 	}
-	f, e := os.Open("/")
+	f, e := openSlash("/")
 	if e != nil {
 		return nil, e
 	}
@@ -63,7 +70,7 @@ func regular(p *os.File, n string) (*os.File, error) {
 	}
 	return f, nil
 }
-func mkdir(p *os.File, n string) error { return unix.Mkdirat(fd(p), n, 0700) }
+func mkdir(p *os.File, n string) error { return makeDir(fd(p), n, 0700) }
 func exclusive(p *os.File, n string) (*os.File, error) {
 	return at(p, n, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY)
 }
@@ -81,7 +88,7 @@ func lock(project *os.File) (*os.File, error) {
 	if !filepath.IsAbs(base) {
 		return nil, ErrUnavailable
 	}
-	f, e := os.Open("/")
+	f, e := openSlash("/")
 	if e != nil {
 		return nil, e
 	}
@@ -140,7 +147,7 @@ func install(d *os.File, b []byte, mode os.FileMode, check func() error) (key, [
 		e = f.Chmod(mode)
 	}
 	if e == nil {
-		e = f.Sync()
+		e = syncFile(f)
 	}
 	ce := f.Close()
 	if e != nil || ce != nil {
@@ -149,10 +156,10 @@ func install(d *os.File, b []byte, mode os.FileMode, check func() error) (key, [
 	if e = check(); e != nil {
 		return key{}, nil, e
 	}
-	if unix.Renameat(fd(d), n, fd(d), "README.md") != nil {
+	if renameAt(fd(d), n, fd(d), "README.md") != nil {
 		return key{}, nil, ErrUnavailable
 	}
-	if d.Sync() != nil {
+	if syncDir(d) != nil {
 		return k, []string{"source saved; directory sync failed"}, nil
 	}
 	return k, nil, nil
@@ -186,4 +193,14 @@ func indexWrite(d *os.File, b []byte) error {
 		return ErrUnavailable
 	}
 	return e
+}
+
+func cleanDirectory(a *os.File, n string, q *os.File) {
+	v, e := dir(a, n)
+	if e == nil {
+		defer v.Close()
+		if identity(v) == identity(q) {
+			unix.Unlinkat(fd(a), n, unix.AT_REMOVEDIR)
+		}
+	}
 }
