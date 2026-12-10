@@ -555,20 +555,41 @@ func RecordStateTransition(t *Task, fromKeyword, toKeyword string) error {
 		return err
 	}
 
-	lines := strings.Split(string(content), "\n")
-	if t.LineNum-1 >= len(lines) {
-		return fmt.Errorf("line number out of range")
+	updated, err := AppendTransitionLog(string(content), t.LineNum, fromKeyword, toKeyword, time.Now())
+	if err != nil {
+		return err
 	}
+	return os.WriteFile(t.FilePath, []byte(updated), 0644)
+}
 
-	indent, _ := subItemIndentForTask(t)
-	logLine := fmt.Sprintf("%s* LOG(%s -> %s): %s", indent, fromKeyword, toKeyword, time.Now().Format("2006-01-02T15:04"))
-
-	newLines := make([]string, 0, len(lines)+1)
-	newLines = append(newLines, lines[:t.LineNum]...)
-	newLines = append(newLines, logLine)
-	newLines = append(newLines, lines[t.LineNum:]...)
-
-	return os.WriteFile(t.FilePath, []byte(strings.Join(newLines, "\n")), 0644)
+// AppendTransitionLog records a transition in a loaded document without reopening its source.
+func AppendTransitionLog(source string, lineNum int, fromKeyword, toKeyword string, now time.Time) (string, error) {
+	lines := strings.Split(source, "\n")
+	if lineNum < 1 || lineNum > len(lines) {
+		return "", fmt.Errorf("line number out of range")
+	}
+	line := lines[lineNum-1]
+	_, level := StripLinePrefix(line)
+	end := lineNum
+	for end < len(lines) {
+		next := strings.TrimSuffix(lines[end], "\r")
+		_, depth := StripLinePrefix(next)
+		if next != "" && depth <= level {
+			break
+		}
+		end++
+	}
+	indent := strings.Repeat(" ", subItemWriteIndent(lines[lineNum-1:end]))
+	entry := fmt.Sprintf("%s* LOG(%s -> %s): %s", indent, fromKeyword, toKeyword, now.Format("2006-01-02T15:04"))
+	sep := "\n"
+	if strings.HasSuffix(line, "\r") || (lineNum == len(lines) && lineNum > 1 && strings.HasSuffix(lines[lineNum-2], "\r")) {
+		sep = "\r\n"
+	}
+	lines[lineNum-1] = strings.TrimSuffix(line, "\r") + sep + entry
+	if strings.HasSuffix(line, "\r") {
+		lines[lineNum-1] += "\r"
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 // RecordCompletion appends a LOG entry after the task line (backward-compatible wrapper).
