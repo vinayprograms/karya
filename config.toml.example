@@ -1,5 +1,15 @@
 # Karya Task Management Configuration
 
+# The planner starts only when you run pp. By default it selects a free
+# numeric loopback port. Trusted local processes can read and modify projects.
+[pp]
+port = 0
+origin = ""
+# Optional: choose a fixed port and set origin to an HTTPS hostname served
+# by a dedicated loopback-only TLS proxy preserving Host. Never publish pp.
+# port = 8741
+# origin = "https://planner.example.test"
+
 [general]
 # Editor (defaults to vim). Supported options - "vim", "emacs", "nano", "code"
 # editor = "nvim"
