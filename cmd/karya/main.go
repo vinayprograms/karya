@@ -113,6 +113,8 @@ type taskJSON struct {
 	Description string     `json:"description"`
 	Tags        []string   `json:"tags"`
 	Date        string     `json:"date"`
+	ScheduledAt string     `json:"scheduledAt,omitempty"`
+	DueAt       string     `json:"dueAt,omitempty"`
 	DueDate     string     `json:"dueDate,omitempty"`
 	Assignee    string     `json:"assignee"`
 	Priority    int        `json:"priority"`
@@ -152,7 +154,7 @@ func taskToJSON(t *task.Task) taskJSON {
 		Description: t.Title,
 		Tags:        tags,
 		Date:        date,
-		DueDate:     dueDate,
+		DueDate:     dueDate, ScheduledAt: t.ScheduledAt, DueAt: t.DueAt,
 		Assignee:    t.Assignee,
 		Priority:    t.Priority(cfg),
 		Children:    children,

@@ -721,7 +721,11 @@ func compareDateField(tasks []*Task, expr string, fieldFn func(*Task) string) []
 		targetStr = strings.TrimSpace(parts[0])
 		rangeEnd = strings.TrimSpace(parts[1])
 	default:
-		return nil
+		if _, err := time.Parse(time.DateOnly, expr); err != nil {
+			return nil
+		}
+		op = "="
+		targetStr = expr
 	}
 
 	target, err := ParseSchedule(targetStr)
@@ -739,7 +743,7 @@ func compareDateField(tasks []*Task, expr string, fieldFn func(*Task) string) []
 		endDay = truncateToDay(end.Date)
 	}
 
-	var filtered []*Task
+	filtered := make([]*Task, 0)
 	for _, task := range tasks {
 		raw := fieldFn(task)
 		if raw == "" {
@@ -749,21 +753,22 @@ func compareDateField(tasks []*Task, expr string, fieldFn func(*Task) string) []
 		if err != nil {
 			continue
 		}
-		taskDay := truncateToDay(sched.Date)
+		taskDay, last := sched.Bounds()
 
 		var match bool
 		switch op {
 		case "<":
-			match = taskDay.Before(targetDay)
+			match = last.Before(targetDay)
 		case "<=":
-			match = taskDay.Before(targetDay) || taskDay.Equal(targetDay)
+			match = !last.After(targetDay)
 		case ">":
 			match = taskDay.After(targetDay)
 		case ">=":
 			match = taskDay.After(targetDay) || taskDay.Equal(targetDay)
 		case "..":
-			match = (taskDay.Equal(targetDay) || taskDay.After(targetDay)) &&
-				(taskDay.Equal(endDay) || taskDay.Before(endDay))
+			match = !endDay.Before(targetDay) && sched.Overlaps(targetDay, endDay)
+		case "=":
+			match = sched.Contains(targetDay)
 		}
 		if match {
 			filtered = append(filtered, task)

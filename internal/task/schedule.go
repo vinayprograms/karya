@@ -31,6 +31,7 @@ type WarningSpec struct {
 
 type Schedule struct {
 	Date       time.Time
+	EndDate    *time.Time
 	HasTime    bool
 	EndTime    time.Time
 	HasEnd     bool
@@ -52,6 +53,14 @@ func ParseSchedule(raw string) (*Schedule, error) {
 		return nil, fmt.Errorf("empty date token")
 	}
 
+	if first, last, ok := strings.Cut(raw, ".."); ok {
+		start, e1 := time.ParseInLocation(time.DateOnly, first, time.Local)
+		end, e2 := time.ParseInLocation(time.DateOnly, last, time.Local)
+		if e1 != nil || e2 != nil || end.Before(start) {
+			return nil, fmt.Errorf("invalid inclusive date range %q", raw)
+		}
+		return &Schedule{Date: start, EndDate: &end, Raw: raw}, nil
+	}
 	if raw[0] < '0' || raw[0] > '9' {
 		return calendar(raw)
 	}
@@ -131,8 +140,28 @@ func ParseSchedule(raw string) (*Schedule, error) {
 	return s, nil
 }
 
+// Bounds returns the inclusive stored civil days, ignoring clock times.
+func (s *Schedule) Bounds() (time.Time, time.Time) {
+	start := truncateToDay(s.Date)
+	if s.EndDate != nil {
+		return start, *s.EndDate
+	}
+	return start, start
+}
+func (s *Schedule) Overlaps(first, last time.Time) bool {
+	start, end := s.Bounds()
+	return !end.Before(first) && !start.After(last)
+}
+func (s *Schedule) Contains(day time.Time) bool {
+	day = truncateToDay(day)
+	return s.Overlaps(day, day)
+}
+
 // FormatToken reconstructs the date token string from the Schedule.
 func (s *Schedule) FormatToken() string {
+	if s.EndDate != nil {
+		return s.Date.Format(time.DateOnly) + ".." + s.EndDate.Format(time.DateOnly)
+	}
 	if s.Rule != "" {
 		return s.Raw
 	}
