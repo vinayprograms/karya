@@ -127,7 +127,13 @@ type Jira struct {
 	ExcludeProjects []string          `toml:"exclude_projects"`
 }
 
+type PP struct {
+	Port   int    `toml:"port"`
+	Origin string `toml:"origin"`
+}
+
 type Config struct {
+	PP            PP            `toml:"pp"`
 	GeneralConfig GeneralConfig `toml:"general"`
 	Directories   Directories   `toml:"directories"`
 	Todo          Todo          `toml:"todo"`
