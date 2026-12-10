@@ -93,6 +93,7 @@ func (s *storeReader) Document(pid, zid string) (PlannerDocument, error) {
 		if e != nil {
 			return out, plannerError(e)
 		}
+		out.ReadOnly = doc.ReadOnly
 		out.Tasks, out.Blocks, out.Diagnostics = s.parse(out.PlannerRef, doc, time.Time{}, time.Time{})
 		return out, nil
 	}
@@ -139,6 +140,8 @@ func (s *storeReader) parse(z PlannerRef, doc store.Document, first, last time.T
 			continue
 		}
 		v := PlannerTask{PlannerRef: PlannerRef{AuthorTaskID(z.ID, doc.Revision, i+1, line), t.Title}, Zettel: z, Status: t.Keyword, Scheduled: t.ScheduledAt, Deadline: t.DueAt, Tags: t.Tags}
+		v.ReadOnly = doc.ReadOnly
+		v.Category = map[task.Status]string{task.Active: "active", task.InProgress: "progress", task.Completed: "complete", task.Someday: "someday", task.Events: "event"}[t.Status(s.cfg)]
 		for _, a := range strings.Split(t.Assignee, ",") {
 			if a = strings.TrimSpace(a); a != "" {
 				v.Assignees = append(v.Assignees, a)

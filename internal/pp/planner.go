@@ -31,11 +31,13 @@ type PlannerProject struct {
 }
 type PlannerTask struct {
 	PlannerRef
-	Zettel                      PlannerRef
-	Status, Scheduled, Deadline string
-	Tags, Assignees             []string
-	Occurrences                 []PlannerOccurrence
-	DeadlineDay                 string
+	Zettel                                      PlannerRef
+	Status, Scheduled, Deadline                 string
+	Tags, Assignees                             []string
+	Occurrences                                 []PlannerOccurrence
+	DeadlineDay                                 string
+	Category, ScheduledUrgency, DeadlineUrgency string
+	ReadOnly                                    bool
 }
 
 // Day and Clock use sortable ISO civil day and 24-hour HH:MM strings. Field is scheduled or deadline.
@@ -52,6 +54,8 @@ type PlannerDocument struct {
 // Kind is heading, code, quote, item or paragraph. Text is always escaped.
 type PlannerBlock struct{ Kind, Text string }
 
+func (b PlannerBlock) Inline() []readingSpan { return readingInline(b.Text) }
+
 //go:embed templates/planner.html static/planner.css
 var plannerFiles embed.FS
 var plannerHTML = template.Must(template.ParseFS(plannerFiles, "templates/planner.html"))
@@ -62,6 +66,7 @@ type plannerRow struct {
 	Heading bool
 }
 type plannerPage struct {
+	Notice                                                                             string
 	Kind, Title, Base, DocURL, Prev, Next, Earlier, Later, Today, List, Agenda, Export string
 	Q                                                                                  url.Values
 	Projects                                                                           []PlannerRef
@@ -82,6 +87,9 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 		b, _ := plannerFiles.ReadFile("static/planner.css")
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(b)
+		if themed, ok := reader.(interface{ PlannerTheme() string }); ok {
+			w.Write([]byte(themed.PlannerTheme()))
+		}
 	})
 	for kind, path := range map[string]string{"chooser": "/{$}", "plan": planPath, "zettels": planPath + "/zettels", "document": planPath + "/zettels/{z}"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +146,11 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				v.Agenda = link("view", "agenda")
 				v.Export = v.Base + "/export?" + q.Encode()
 				if kind == "plan" {
+					for i := range v.Project.Tasks {
+						t := &v.Project.Tasks[i]
+						t.ScheduledUrgency = dateUrgency(t.Scheduled, "schedule", today)
+						t.DeadlineUrgency = dateUrgency(t.Deadline, "deadline", today)
+					}
 					v.collect()
 					v.Count = len(v.Rows)
 				} else {
@@ -173,6 +186,9 @@ func NewPlanner(reader PlannerReader, now func() time.Time, extensions ...func(*
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if kind == "document" {
+				v.Notice = takeAuthorNotice(w, r)
+			}
 			plannerHTML.Execute(w, v)
 		})
 	}

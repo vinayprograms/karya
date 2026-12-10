@@ -38,6 +38,7 @@ type File struct{ ID, Timestamp, Title string }
 type Document struct {
 	Bytes    []byte
 	Revision string
+	ReadOnly bool
 }
 type Result struct {
 	FileID, Revision string
@@ -215,7 +216,9 @@ func load(d *os.File, n string) (*target, error) {
 		t.close()
 		return nil, e
 	}
-	t.doc = Document{b, revision(b)}
+	st, _ := t.leaf.Stat()
+	parent, _ := t.parent.Stat()
+	t.doc = Document{Bytes: b, Revision: revision(b), ReadOnly: st.Mode().Perm()&0222 == 0 || parent.Mode().Perm()&0222 == 0}
 	return t, nil
 }
 func (s *Store) scan(p *project, d *os.File) ([]File, error) {
