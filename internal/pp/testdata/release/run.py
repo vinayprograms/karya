@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 from fixture import create
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('probe', choices=['browser', 'benchmark'])
+parser.add_argument('probe', choices=['browser', 'dates', 'benchmark'])
 parser.add_argument('--size', choices=[1, 100, 1000], type=int, default=1)
 args = parser.parse_args()
 base = Path(__file__).resolve().parent
