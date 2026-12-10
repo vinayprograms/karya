@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -120,7 +120,7 @@ func TestDiscovery(t *testing.T) {
 		case 0, 1, 5:
 			ok(os.WriteFile(f, []byte("# OK"), 0600))
 		case 2:
-			ok(os.Symlink(filepath.Join(notes, "01000000000000", "README.md"), f))
+			ok(os.Symlink("../01000000000000/README.md", f))
 		case 3:
 			ok(os.WriteFile(f, []byte("prose"), 0600))
 		case 4:
@@ -128,14 +128,14 @@ func TestDiscovery(t *testing.T) {
 			ok(os.Link(f, filepath.Join(notes, "hard")))
 		}
 	}
-	ok(os.Symlink(filepath.Join(notes, "01000000000000"), filepath.Join(notes, "06000000000000")))
-	ok(os.Symlink(filepath.Join(r, "alpha"), filepath.Join(r, "alias")))
+	ok(os.Symlink("01000000000000", filepath.Join(notes, "06000000000000")))
+	ok(os.Symlink("alpha", filepath.Join(r, "alias")))
 	ok(os.WriteFile(filepath.Join(notes, "README.md"), []byte("/forged/path"), 0600))
-	if ps := must(s.Projects()); len(ps) != 2 {
+	if ps := must(s.Projects()); len(ps) != 3 {
 		t.Fatal(ps)
 	}
 	fs := must(s.Files(p))
-	if len(fs) != 2 || fs[0].Timestamp != "02000000000000" {
+	if len(fs) != 4 || fs[0].Timestamp != "06000000000000" {
 		t.Fatal(fs)
 	}
 	ok(os.Rename(filepath.Join(r, "alpha"), filepath.Join(r, ".old")))
@@ -143,7 +143,7 @@ func TestDiscovery(t *testing.T) {
 	_, e := s.Files(p)
 	expect(t, e, ErrNotFound)
 	p = must(s.Projects())[0].ID
-	ok(os.Symlink(notes+"-other", notes))
+	ok(os.Symlink(t.TempDir(), notes))
 	_, e = s.Files(p)
 	expect(t, e, ErrUnavailable)
 	_, e = s.CreateZettel(p, "x")

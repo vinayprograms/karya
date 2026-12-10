@@ -1,12 +1,15 @@
+//go:build linux || darwin
+
 package store
 
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 var openSlash = os.Open
@@ -22,24 +25,29 @@ func at(p *os.File, n string, flags int) (*os.File, error) {
 	if e != nil {
 		return nil, e
 	}
-	return os.NewFile(uintptr(v), n), nil
+	return os.NewFile(uintptr(v), filepath.Join(p.Name(), n)), nil
 }
 func dir(p *os.File, n string) (*os.File, error) { return at(p, n, unix.O_DIRECTORY) }
 func openRoot(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, ErrUnavailable
 	}
+	for component := range strings.SplitSeq(path, "/") {
+		if component == ".." {
+			return nil, ErrUnavailable
+		}
+	}
+	path, e := filepath.EvalSymlinks(path)
+	if e != nil {
+		return nil, e
+	}
 	f, e := openSlash("/")
 	if e != nil {
 		return nil, e
 	}
-	for _, n := range strings.Split(path, "/") {
+	for n := range strings.SplitSeq(path, "/") {
 		if n == "" || n == "." {
 			continue
-		}
-		if n == ".." {
-			f.Close()
-			return nil, ErrUnavailable
 		}
 		v, e := dir(f, n)
 		f.Close()
@@ -63,6 +71,10 @@ func regular(p *os.File, n string) (*os.File, error) {
 	if e != nil {
 		return nil, e
 	}
+	return checkedRegular(f)
+}
+
+func checkedRegular(f *os.File) (*os.File, error) {
 	s := stat(f)
 	if s.Mode&unix.S_IFMT != unix.S_IFREG || s.Nlink != 1 {
 		f.Close()
@@ -76,7 +88,11 @@ func exclusive(p *os.File, n string) (*os.File, error) {
 }
 
 // Lock files are persistent: unlinking one would split concurrent lockers.
-func lock(project *os.File) (*os.File, error) {
+func lock(project *os.File) (*os.File, error) { return lockDirectory(project, "") }
+
+func lockSource(parent *os.File) (*os.File, error) { return lockDirectory(parent, "source-") }
+
+func lockDirectory(directory *os.File, prefix string) (*os.File, error) {
 	base := os.Getenv("XDG_STATE_HOME")
 	if base == "" {
 		home, e := os.UserHomeDir()
@@ -87,6 +103,20 @@ func lock(project *os.File) (*os.File, error) {
 	}
 	if !filepath.IsAbs(base) {
 		return nil, ErrUnavailable
+	}
+	base = filepath.Clean(base)
+	var suffix []string
+	for {
+		resolved, e := filepath.EvalSymlinks(base)
+		if e == nil {
+			base = filepath.Join(append([]string{resolved}, suffix...)...)
+			break
+		}
+		if !errors.Is(e, os.ErrNotExist) {
+			return nil, e
+		}
+		suffix = append([]string{filepath.Base(base)}, suffix...)
+		base = filepath.Dir(base)
 	}
 	f, e := openSlash("/")
 	if e != nil {
@@ -113,15 +143,33 @@ func lock(project *os.File) (*os.File, error) {
 	if st.Mode&0077 != 0 || st.Uid != uint32(os.Getuid()) {
 		return nil, ErrUnavailable
 	}
-	k := identity(project)
-	g, e := at(f, fmt.Sprintf("%x-%x.lock", k.dev, k.ino), unix.O_RDWR|unix.O_CREAT)
+	k := identity(directory)
+	name := fmt.Sprintf("%s%x-%x.lock", prefix, k.dev, k.ino)
+	g, e := at(f, name, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL)
+	if errors.Is(e, os.ErrExist) {
+		g, e = at(f, name, unix.O_RDWR)
+	}
 	if e != nil {
 		return nil, e
 	}
 	st = stat(g)
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Uid != uint32(os.Getuid()) || st.Mode&0077 != 0 || unix.Flock(fd(g), unix.LOCK_EX) != nil {
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Uid != uint32(os.Getuid()) || st.Mode&0077 != 0 {
 		g.Close()
 		return nil, ErrUnavailable
+	}
+	if e = unix.SetNonblock(fd(g), false); e != nil {
+		g.Close()
+		return nil, e
+	}
+	for {
+		e = unix.Flock(fd(g), unix.LOCK_EX)
+		if e != unix.EINTR {
+			break
+		}
+	}
+	if e != nil {
+		g.Close()
+		return nil, e
 	}
 	return g, nil
 }
@@ -134,7 +182,7 @@ func cleanup(d *os.File, n string, k key) {
 		}
 	}
 }
-func install(d *os.File, b []byte, mode os.FileMode, check func() error) (key, []string, error) {
+func install(d *os.File, name string, b []byte, mode os.FileMode, check func() error) (key, []string, error) {
 	n := ".pp-" + token()
 	f, e := exclusive(d, n)
 	if e != nil {
@@ -156,7 +204,7 @@ func install(d *os.File, b []byte, mode os.FileMode, check func() error) (key, [
 	if e = check(); e != nil {
 		return key{}, nil, e
 	}
-	if renameAt(fd(d), n, fd(d), "README.md") != nil {
+	if renameAt(fd(d), n, fd(d), name) != nil {
 		return key{}, nil, ErrUnavailable
 	}
 	if syncDir(d) != nil {
@@ -175,7 +223,7 @@ func indexWrite(d *os.File, b []byte) error {
 		defer old.Close()
 		mode = os.FileMode(stat(old).Mode).Perm()
 	}
-	_, w, e := install(d, b, mode, func() error {
+	_, w, e := install(d, "README.md", b, mode, func() error {
 		f, e := regular(d, "README.md")
 		if e != nil {
 			if missing && errors.Is(e, os.ErrNotExist) {

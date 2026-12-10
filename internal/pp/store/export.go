@@ -25,7 +25,7 @@ func (s *Store) SnapshotSources(ctx context.Context, id string) ([]File, []Docum
 		return nil, nil, err
 	}
 	defer d.Close()
-	a, err := dir(d, "notes")
+	a, err := openDirectory(s.root, d, "notes")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
 	}
@@ -53,7 +53,7 @@ func (s *Store) SnapshotSources(ctx context.Context, id string) ([]File, []Docum
 		if !zet.IsValidZettelID(n) {
 			continue
 		}
-		t, err := load(d, n)
+		t, err := s.load(d, n)
 		if err != nil {
 			return nil, nil, err
 		}

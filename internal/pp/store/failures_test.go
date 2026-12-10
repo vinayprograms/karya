@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -128,7 +128,7 @@ func TestFaults(t *testing.T) {
 				})()
 			case "open-id", "open-leaf":
 				defer swap(&openAt, func(fd int, n string, fl int, m uint32) (int, error) {
-					if step == "open-id" && len(n) == 14 && n[0] >= '0' && n[0] <= '9' || step == "open-leaf" && fl&unix.O_EXCL != 0 {
+					if step == "open-id" && len(n) == 14 && n[0] >= '0' && n[0] <= '9' || step == "open-leaf" && n == "README.md" && fl&unix.O_EXCL != 0 {
 						return -1, fail
 					}
 					return unix.Openat(fd, n, fl, m)

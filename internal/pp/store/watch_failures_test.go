@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -104,7 +104,7 @@ func TestWatchStreamFailures(t *testing.T) {
 	ws := &watchSet{entries: map[key]watchEntry{}}
 	for i := 0; i <= 3; i++ {
 		path := fmt.Sprintf("/proc/self/fd/%d", i)
-		ws.entries[key{0, uint64(i)}] = watchEntry{path: path, depth: i}
+		ws.entries[key{0, uint64(i)}] = watchEntry{path: path, roles: 1 << i}
 		if !ws.relevant(fsnotify.Event{Name: path}) {
 			t.Fatal(path)
 		}

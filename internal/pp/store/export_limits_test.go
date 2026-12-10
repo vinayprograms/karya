@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -33,7 +33,7 @@ func TestSnapshotBoundsAndRetirement(t *testing.T) {
 	expect(t, scan(&checkpoint{ctx, 2}, p), context.Canceled)
 	expect(t, scan(ctx, p), nil)
 	a := filepath.Join(r, "alpha", "notes")
-	ok(os.Symlink(r, a))
+	ok(os.Symlink(t.TempDir(), a))
 	expect(t, scan(ctx, p), ErrUnavailable)
 	ok(os.Remove(a))
 	ok(os.Mkdir(a, 0700))

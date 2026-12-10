@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -22,6 +22,7 @@ func TestPlannerReadOnlyMetadata(t *testing.T) {
 	}
 	ok(os.Chmod(path, 0600))
 	ok(os.Chmod(filepath.Dir(path), 0500))
+	defer func() { ok(os.Chmod(filepath.Dir(path), 0700)) }()
 	if !must(s.Read(p, r.FileID)).ReadOnly {
 		t.Fatal("read-only directory not reported")
 	}

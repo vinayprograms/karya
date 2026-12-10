@@ -51,6 +51,7 @@ type record struct {
 }
 type project struct {
 	record
+	name  string
 	files map[string]record
 }
 type Store struct {
@@ -134,7 +135,7 @@ func (s *Store) listProjects() ([]Project, error) {
 		if strings.HasPrefix(n, ".") {
 			continue
 		}
-		d, e := dir(s.root, n)
+		d, e := openDirectory(s.root, s.root, n)
 		if e != nil {
 			continue
 		}
@@ -142,7 +143,7 @@ func (s *Store) listProjects() ([]Project, error) {
 		d.Close()
 		p := s.projects[n]
 		if p == nil || p.lineage[0] != k {
-			p = &project{record: record{id: s.id(), lineage: [3]key{k}}, files: map[string]record{}}
+			p = &project{record: record{id: s.id(), lineage: [3]key{k}}, name: n, files: map[string]record{}}
 		}
 		next[n] = p
 		out = append(out, Project{p.id, n})
@@ -154,7 +155,7 @@ func (s *Store) project(id string) (*project, *os.File, error) {
 	if s.root != nil {
 		for n, p := range s.projects {
 			if p.id == id {
-				d, e := dir(s.root, n)
+				d, e := openDirectory(s.root, s.root, n)
 				if e == nil {
 					if identity(d) == p.lineage[0] {
 						return p, d, nil
@@ -187,29 +188,41 @@ func title(b []byte) (string, error) {
 
 type target struct {
 	notes, parent, leaf *os.File
+	destination         *os.File
+	name                string
 	lineage             [3]key
 	doc                 Document
 	title               string
 }
 
-func (t *target) close() { t.leaf.Close(); t.parent.Close(); t.notes.Close() }
-func load(d *os.File, n string) (*target, error) {
-	a, e := dir(d, "notes")
+func (t *target) close() {
+	t.leaf.Close()
+	if t.destination != t.parent {
+		t.destination.Close()
+	}
+	t.parent.Close()
+	t.notes.Close()
+}
+func (s *Store) load(d *os.File, n string) (*target, error) {
+	a, e := openDirectory(s.root, d, "notes")
 	if e != nil {
 		return nil, ErrNotFound
 	}
-	p, e := dir(a, n)
+	p, e := openDirectory(s.root, a, n)
 	if e != nil {
 		a.Close()
 		return nil, ErrNotFound
 	}
-	f, e := regular(p, "README.md")
+	f, destination, name, e := openSource(s.root, p, "README.md")
 	if e != nil {
 		p.Close()
 		a.Close()
 		return nil, ErrNotFound
 	}
-	t := &target{notes: a, parent: p, leaf: f, lineage: [3]key{identity(a), identity(p), identity(f)}}
+	if destination == nil {
+		destination = p
+	}
+	t := &target{notes: a, parent: p, leaf: f, destination: destination, name: name, lineage: [3]key{identity(a), identity(p), identity(f)}}
 	b, e := readSource(io.LimitReader(f, MaxBytes+1))
 	if e != nil {
 		t.close()
@@ -221,13 +234,13 @@ func load(d *os.File, n string) (*target, error) {
 		return nil, e
 	}
 	st, _ := t.leaf.Stat()
-	parent, _ := t.parent.Stat()
+	parent, _ := t.destination.Stat()
 	t.doc = Document{Bytes: b, Revision: revision(b), ReadOnly: st.Mode().Perm()&0222 == 0 || parent.Mode().Perm()&0222 == 0}
 	return t, nil
 }
 func (s *Store) scan(p *project, d *os.File) ([]File, error) { return s.scanNotes(p, d, nil) }
 func (s *Store) scanNotes(p *project, d *os.File, visit func(File, Document)) ([]File, error) {
-	a, e := dir(d, "notes")
+	a, e := openDirectory(s.root, d, "notes")
 	if errors.Is(e, os.ErrNotExist) {
 		p.files = map[string]record{}
 		return nil, nil
@@ -247,7 +260,7 @@ func (s *Store) scanNotes(p *project, d *os.File, visit func(File, Document)) ([
 		if !zet.IsValidZettelID(n) {
 			continue
 		}
-		t, e := load(d, n)
+		t, e := s.load(d, n)
 		if e != nil {
 			continue
 		}
@@ -280,7 +293,7 @@ func (s *Store) VisitNotes(id string, visit func(File, Document)) (Project, erro
 	}
 	defer d.Close()
 	_, e = s.scanNotes(p, d, visit)
-	return Project{id, d.Name()}, e
+	return Project{id, p.name}, e
 }
 func (s *Store) Files(id string) ([]File, error) {
 	s.mu.Lock()
@@ -292,10 +305,10 @@ func (s *Store) Files(id string) ([]File, error) {
 	defer d.Close()
 	return s.scan(p, d)
 }
-func resolve(p *project, d *os.File, id string) (string, *target, error) {
+func (s *Store) resolve(p *project, d *os.File, id string) (string, *target, error) {
 	for n, r := range p.files {
 		if r.id == id {
-			t, e := load(d, n)
+			t, e := s.load(d, n)
 			if e != nil {
 				return "", nil, ErrConflict
 			}
@@ -316,7 +329,7 @@ func (s *Store) Read(pid, fid string) (Document, error) {
 		return Document{}, e
 	}
 	defer d.Close()
-	_, t, e := resolve(p, d, fid)
+	_, t, e := s.resolve(p, d, fid)
 	if e != nil {
 		return Document{}, e
 	}
@@ -339,11 +352,16 @@ func (s *Store) mutate(pid, fid, rev string, change func([]byte) ([]byte, error)
 		return Result{}, ErrUnavailable
 	}
 	defer guard.Close()
-	n, t, e := resolve(p, d, fid)
+	n, t, e := s.resolve(p, d, fid)
 	if e != nil {
 		return Result{}, e
 	}
 	defer t.close()
+	sourceGuard, e := lockSource(t.destination)
+	if e != nil {
+		return Result{}, ErrUnavailable
+	}
+	defer sourceGuard.Close()
 	if t.doc.Revision != rev {
 		return Result{}, ErrConflict
 	}
@@ -356,9 +374,6 @@ func (s *Store) mutate(pid, fid, rev string, change func([]byte) ([]byte, error)
 		return Result{}, e
 	}
 	r := Result{FileID: fid, Revision: revision(b)}
-	if bytes.Equal(t.doc.Bytes, b) {
-		return r, nil
-	}
 	st, _ := t.leaf.Stat()
 	check := func() error {
 		_, fresh, e := s.project(pid)
@@ -366,17 +381,23 @@ func (s *Store) mutate(pid, fid, rev string, change func([]byte) ([]byte, error)
 			return ErrConflict
 		}
 		defer fresh.Close()
-		_, v, e := resolve(p, fresh, fid)
+		_, v, e := s.resolve(p, fresh, fid)
 		if e != nil {
 			return ErrConflict
 		}
 		defer v.close()
-		if v.doc.Revision != rev {
+		if v.doc.Revision != rev || v.name != t.name || identity(v.destination) != identity(t.destination) {
 			return ErrConflict
 		}
 		return nil
 	}
-	k, w, e := install(t.parent, b, st.Mode().Perm(), check)
+	if bytes.Equal(t.doc.Bytes, b) {
+		if e := check(); e != nil {
+			return Result{}, e
+		}
+		return r, nil
+	}
+	k, w, e := install(t.destination, t.name, b, st.Mode().Perm(), check)
 	if e != nil {
 		return Result{}, e
 	}
@@ -426,7 +447,7 @@ func (s *Store) CreateZettel(pid, ttl string) (Result, error) {
 	if e = mkdir(d, "notes"); e != nil && !errors.Is(e, os.ErrExist) {
 		return Result{}, ErrUnavailable
 	}
-	a, e := dir(d, "notes")
+	a, e := openDirectory(s.root, d, "notes")
 	if e != nil {
 		return Result{}, ErrUnavailable
 	}

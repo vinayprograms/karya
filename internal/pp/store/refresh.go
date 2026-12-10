@@ -39,7 +39,7 @@ func (s *Store) RebuildIndex(pid string) error {
 		return ErrUnavailable
 	}
 	defer guard.Close()
-	a, e := dir(d, "notes")
+	a, e := openDirectory(s.root, d, "notes")
 	if e != nil {
 		return ErrUnavailable
 	}

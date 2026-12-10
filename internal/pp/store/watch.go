@@ -7,6 +7,7 @@ import (
 	"github.com/vinayprograms/karya/internal/zet"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -18,9 +19,10 @@ var newWatcher = fsnotify.NewWatcher
 var addWatch = (*fsnotify.Watcher).Add
 
 type watchEntry struct {
-	f     *os.File
-	path  string
-	depth int
+	f      *os.File
+	path   string
+	roles  uint8
+	leaves map[string]bool
 }
 type watchSet struct {
 	w       *fsnotify.Watcher
@@ -29,17 +31,47 @@ type watchSet struct {
 
 func (w *watchSet) add(f *os.File, depth int, next map[key]watchEntry) error {
 	k := identity(f)
-	if v, ok := w.entries[k]; ok {
+	var role uint8
+	if depth >= 0 {
+		role = 1 << depth
+	}
+	if v, ok := next[k]; ok {
+		v.roles |= role
 		next[k] = v
 		f.Close()
 		return nil
 	}
-	path := fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+	path := f.Name()
+	if v, ok := w.entries[k]; ok {
+		if runtime.GOOS == "linux" || path == v.path {
+			v.roles, v.leaves = role, nil
+			next[k] = v
+			f.Close()
+			return nil
+		}
+		w.drop(k, v)
+	}
+	if runtime.GOOS == "linux" {
+		path = fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+	} else {
+		opened, err := f.Stat()
+		current, pathErr := os.Stat(path)
+		if err != nil || pathErr != nil || !os.SameFile(opened, current) {
+			f.Close()
+			return ErrUnavailable
+		}
+		for key, entry := range w.entries {
+			if entry.path == path {
+				w.drop(key, entry)
+				break
+			}
+		}
+	}
 	if e := addWatch(w.w, path); e != nil {
 		f.Close()
 		return ErrUnavailable
 	}
-	v := watchEntry{f, path, depth}
+	v := watchEntry{f: f, path: path, roles: role}
 	w.entries[k] = v
 	next[k] = v
 	return nil
@@ -76,7 +108,7 @@ func (s *Store) reconcile(w *watchSet) error {
 			return e
 		}
 		d = next[k].f
-		a, e := dir(d, "notes")
+		a, e := openDirectory(s.root, d, "notes")
 		if e != nil {
 			p.files = map[string]record{}
 			continue
@@ -94,11 +126,32 @@ func (s *Store) reconcile(w *watchSet) error {
 			if !zet.IsValidZettelID(n) {
 				continue
 			}
-			q, e := dir(a, n)
-			if e == nil {
-				if e = w.add(q, 3, next); e != nil {
-					return e
+			q, e := openDirectory(s.root, a, n)
+			if e != nil {
+				continue
+			}
+			_, linkErr := readSourceLink(q)
+			if linkErr == nil {
+				leaf, destination, name, err := openSource(s.root, q, "README.md")
+				if err == nil {
+					leaf.Close()
+					if destination != nil {
+						key := identity(destination)
+						if e = w.add(destination, -1, next); e != nil {
+							q.Close()
+							return e
+						}
+						entry := next[key]
+						if entry.leaves == nil {
+							entry.leaves = map[string]bool{}
+						}
+						entry.leaves[name] = true
+						next[key] = entry
+					}
 				}
+			}
+			if e = w.add(q, 3, next); e != nil {
+				return e
 			}
 		}
 		if _, e = s.scan(p, d); e != nil {
@@ -110,6 +163,7 @@ func (s *Store) reconcile(w *watchSet) error {
 			w.drop(k, v)
 		}
 	}
+	w.entries = next
 	return nil
 }
 func (w *watchSet) relevant(event fsnotify.Event) bool {
@@ -121,15 +175,14 @@ func (w *watchSet) relevant(event fsnotify.Event) bool {
 			continue
 		}
 		n := filepath.Base(event.Name)
-		switch v.depth {
-		case 0:
-			return !strings.HasPrefix(n, ".")
-		case 1:
-			return n == "notes"
-		case 2:
-			return zet.IsValidZettelID(n)
-		default:
-			return n == "README.md"
+		if v.leaves[n] {
+			return true
+		}
+		if v.roles&1 != 0 && !strings.HasPrefix(n, ".") ||
+			v.roles&2 != 0 && n == "notes" ||
+			v.roles&4 != 0 && zet.IsValidZettelID(n) ||
+			v.roles&8 != 0 && n == "README.md" {
+			return true
 		}
 	}
 	return false

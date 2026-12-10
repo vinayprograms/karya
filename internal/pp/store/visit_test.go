@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package store
 
@@ -34,8 +34,9 @@ func TestVisitNotes(t *testing.T) {
 	first := must(s.Files(p))[0]
 	path := filepath.Join(base, first.Timestamp, "README.md")
 	ok(os.Remove(path))
-	ok(os.Symlink(filepath.Join(r, "outside"), path))
-	ok(os.WriteFile(filepath.Join(r, "outside"), []byte("# unrelated"), 0600))
+	outside := filepath.Join(t.TempDir(), "outside")
+	ok(os.Symlink(outside, path))
+	ok(os.WriteFile(outside, []byte("# unrelated"), 0600))
 	must(s.VisitNotes(p, func(f File, d Document) {
 		if f.ID != a.FileID {
 			t.Fatal("followed symlink")
