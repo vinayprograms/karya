@@ -225,7 +225,8 @@ func load(d *os.File, n string) (*target, error) {
 	t.doc = Document{Bytes: b, Revision: revision(b), ReadOnly: st.Mode().Perm()&0222 == 0 || parent.Mode().Perm()&0222 == 0}
 	return t, nil
 }
-func (s *Store) scan(p *project, d *os.File) ([]File, error) {
+func (s *Store) scan(p *project, d *os.File) ([]File, error) { return s.scanNotes(p, d, nil) }
+func (s *Store) scanNotes(p *project, d *os.File, visit func(File, Document)) ([]File, error) {
 	a, e := dir(d, "notes")
 	if errors.Is(e, os.ErrNotExist) {
 		p.files = map[string]record{}
@@ -255,11 +256,31 @@ func (s *Store) scan(p *project, d *os.File) ([]File, error) {
 			r = record{s.id(), t.lineage}
 		}
 		next[n] = r
-		out = append(out, File{r.id, n, t.title})
+		file := File{r.id, n, t.title}
+		doc := t.doc
 		t.close()
+		if visit != nil {
+			visit(file, doc)
+		} else {
+			out = append(out, file)
+		}
 	}
 	p.files = next
 	return out, nil
+}
+
+// VisitNotes streams eligible documents in catalogue order from one anchored scan.
+// visit runs under the store lock; it must not call back into the store.
+func (s *Store) VisitNotes(id string, visit func(File, Document)) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, d, e := s.project(id)
+	if e != nil {
+		return Project{}, e
+	}
+	defer d.Close()
+	_, e = s.scanNotes(p, d, visit)
+	return Project{id, d.Name()}, e
 }
 func (s *Store) Files(id string) ([]File, error) {
 	s.mu.Lock()

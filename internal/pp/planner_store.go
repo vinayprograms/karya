@@ -57,24 +57,35 @@ func (s *storeReader) project(id string) (PlannerRef, []store.File, error) {
 	return PlannerRef{}, nil, fs.ErrNotExist
 }
 func (s *storeReader) Project(id string, first, last time.Time) (PlannerProject, error) {
-	p, files, e := s.project(id)
-	out := PlannerProject{PlannerRef: p}
-	if e != nil {
-		return out, e
-	}
+	var out PlannerProject
 	for _, xs := range [][]string{s.cfg.Todo.Active, s.cfg.Todo.InProgress, s.cfg.Todo.Completed, s.cfg.Todo.Someday, s.cfg.Todo.Events} {
 		out.Statuses = append(out.Statuses, xs...)
 	}
-	for _, f := range files {
+	visit := func(f store.File, doc store.Document) {
 		z := PlannerRef{f.ID, f.Title}
 		out.Zettels = append(out.Zettels, z)
+		ts, _, diags := s.parse(z, doc, first, last)
+		out.Tasks = append(out.Tasks, ts...)
+		out.Diagnostics = append(out.Diagnostics, diags...)
+	}
+	if db, ok := s.db.(interface {
+		VisitNotes(string, func(store.File, store.Document)) (store.Project, error)
+	}); ok {
+		p, e := db.VisitNotes(id, visit)
+		out.PlannerRef = PlannerRef{p.ID, p.Name}
+		return out, plannerError(e)
+	}
+	p, files, e := s.project(id)
+	out.PlannerRef = p
+	if e != nil {
+		return out, e
+	}
+	for _, f := range files {
 		doc, e := s.db.Read(id, f.ID)
 		if e != nil {
 			return out, plannerError(e)
 		}
-		ts, _, diags := s.parse(z, doc, first, last)
-		out.Tasks = append(out.Tasks, ts...)
-		out.Diagnostics = append(out.Diagnostics, diags...)
+		visit(f, doc)
 	}
 	return out, nil
 }
