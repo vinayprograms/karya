@@ -17,6 +17,10 @@ Each range includes both endpoints. The schedule says when to work; the separate
 
 If another tab or a CLI saved first, copy your draft, reopen the current source and merge it before saving. Do not overwrite the newer file. After a restart, old forms and links may no longer be valid: copy unsaved text and begin again at the newly printed URL. If a note is missing, check `PROJECTS`, the `notes/<id>/README.md` layout and file permissions. Do not relax permissions globally or run pp as root to fix a failed save.
 
+**Concurrent writers:** pp checks the source revision again immediately before replacing the file. Its lock coordinates pp requests, not independent CLI commands or editors. A write by another program between the final check and rename can still be overwritten; atomic replacement is not a filesystem-wide lock. Avoid simultaneous saves to the same zettel, and use backups or version control for recovery.
+
+**Platform:** pp's anchored file operations currently require Linux and a filesystem that supports them. Other platforms fail closed instead of using unchecked paths. Start pp from a controlling terminal so it can print its URL. This restriction concerns the planner, not the existing CLI tools.
+
 ## Works on your device, not as a shared server
 
 The loopback listener is **not authentication**. Other processes and users on the device may be able to read and change your files. Run pp only on a trusted, single-owner machine. Do not use LAN listeners, public proxies, port forwarding or tunnels. No hostname or DNS record makes a shared machine safe.
