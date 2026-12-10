@@ -101,7 +101,9 @@ func Guard(origin string, next http.Handler) http.Handler {
 	}
 	slots := make(chan struct{}, 4)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for k, v := range map[string]string{"Content-Security-Policy": csp, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
+		// Native HTML forms need same-origin provenance; no-referrer causes Chromium
+		// to send Origin: null. Never send a referrer to another origin.
+		for k, v := range map[string]string{"Content-Security-Policy": csp, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"} {
 			w.Header().Set(k, v)
 		}
 		deny := func(n int) { http.Error(w, http.StatusText(n), n) }
