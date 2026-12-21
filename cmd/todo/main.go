@@ -315,7 +315,6 @@ type model struct {
 	allItems         []list.Item
 	structuredMode   bool
 	loading          bool
-	searchTerm       string // Track search term for editor highlighting
 
 	// Status selector state
 	showingStatusSelector bool
@@ -707,7 +706,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if !m.filtering {
 					if i, ok := m.list.SelectedItem().(taskItem); ok {
 						m.savedFilter = m.customFilter
-						return m, openEditorCmd(m.config, i.task, m.searchTerm)
+						return m, openEditorCmd(m.config, i.task)
 					}
 				}
 			case "t":
@@ -1005,7 +1004,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) applyCustomFilter() {
 	if m.customFilter == "" {
 		m.list.SetItems(m.allItems)
-		m.searchTerm = "" // Clear search term
 		return
 	}
 
@@ -1013,7 +1011,6 @@ func (m *model) applyCustomFilter() {
 	if strings.HasPrefix(m.customFilter, "*") {
 		// Extract search term (everything after "*")
 		searchTerm := strings.TrimSpace(m.customFilter[1:])
-		m.searchTerm = searchTerm // Store search term for editor
 		if searchTerm == "" {
 			m.list.SetItems(m.allItems)
 			return
@@ -1037,6 +1034,7 @@ func (m *model) applyCustomFilter() {
 				Project:  result.Project,
 				Zettel:   result.ZettelID,
 				FilePath: result.Path,
+				LineNum:  result.LineNum,
 			}
 			item := NewTaskItem(m.config, pseudoTask, m.projectColWidth, m.keywordColWidth, m.fractionColWidth, m.calcMaxTitleWidth(), m.config.GeneralConfig.Verbose)
 			searchResultItems = append(searchResultItems, item)
@@ -1044,8 +1042,6 @@ func (m *model) applyCustomFilter() {
 
 		m.list.SetItems(searchResultItems)
 		return
-	} else {
-		m.searchTerm = "" // Clear search term for non-fulltext search
 	}
 
 	// Extract tasks from all items
@@ -1526,34 +1522,80 @@ func loadTasksCmd(cfg *configpkg.Config, project string) tea.Cmd {
 	}
 }
 
-func openEditorCmd(cfg *configpkg.Config, t *task.Task, searchTerm string) tea.Cmd {
-	var filePath string
+func openEditorCmd(cfg *configpkg.Config, t *task.Task) tea.Cmd {
+	filePath := taskSourcePath(cfg, t)
+	lineNum, err := resolveEditorLine(cfg, filePath, t)
+	if err != nil {
+		return func() tea.Msg { return statusUpdateMsg{err: err} }
+	}
+	command := editor.Command(cfg.GeneralConfig.EDITOR, filePath, editor.At{Line: lineNum})
+	return tea.ExecProcess(command, func(err error) tea.Msg {
+		return editorFinishedMsg{err: err}
+	})
+}
+
+func taskSourcePath(cfg *configpkg.Config, t *task.Task) string {
+	if t.FilePath != "" {
+		return t.FilePath
+	}
 	if t.Project == "inbox" {
-		// Inbox tasks are in the inbox.md file directly
-		filePath = cfg.GetInboxFilePath()
-	} else if cfg.Todo.Structured {
-		// Structured mode: construct path from project/zettel
-		filePath = filepath.Join(cfg.Directories.Projects, t.Project, "notes", t.Zettel, "README.md")
-	} else {
-		// Unstructured mode: use the original file path where task was found
-		filePath = t.FilePath
+		return cfg.GetInboxFilePath()
+	}
+	if cfg.Todo.Structured {
+		return filepath.Join(cfg.Directories.Projects, t.Project, "notes", t.Zettel, "README.md")
+	}
+	return ""
+}
+
+func resolveEditorLine(cfg *configpkg.Config, filePath string, selected *task.Task) (int, error) {
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return 0, fmt.Errorf("open task source: %w", err)
+	}
+	match := func(line string) (exact, sameID bool) {
+		if selected.Keyword == "" {
+			return strings.TrimSuffix(line, "\r") == selected.Title, false
+		}
+		current := task.ParseLine(cfg, line, selected.Project, selected.Zettel, filePath)
+		if current == nil {
+			return false, false
+		}
+		if current.Keyword == selected.Keyword {
+			if selected.RawTitle != "" {
+				exact = strings.TrimSpace(current.RawTitle) == strings.TrimSpace(selected.RawTitle)
+			} else {
+				exact = current.Title == selected.Title && current.ID == selected.ID
+			}
+		}
+		return exact, selected.ID != "" && current.ID == selected.ID
 	}
 
-	// Use stored line number if available, otherwise search
-	lineNum := t.LineNum
-	if lineNum == 0 {
-		var err error
-		lineNum, err = task.Locate(filePath, t)
-		if err != nil {
-			// Fall back to the top of the file so the editor still opens.
-			lineNum = 1
+	lines := strings.Split(string(content), "\n")
+	if selected.LineNum > 0 && selected.LineNum <= len(lines) {
+		if exact, _ := match(lines[selected.LineNum-1]); exact {
+			return selected.LineNum, nil
 		}
 	}
 
-	c := editor.Command(cfg.GeneralConfig.EDITOR, filePath, editor.At{Line: lineNum, Search: searchTerm})
-	return tea.ExecProcess(c, func(err error) tea.Msg {
-		return editorFinishedMsg{err: err}
-	})
+	var exactLine, idLine, exactCount, idCount int
+	for index, line := range lines {
+		exact, sameID := match(line)
+		if exact {
+			exactLine = index + 1
+			exactCount++
+		}
+		if sameID {
+			idLine = index + 1
+			idCount++
+		}
+	}
+	if exactCount == 1 {
+		return exactLine, nil
+	}
+	if idCount == 1 {
+		return idLine, nil
+	}
+	return 0, fmt.Errorf("cannot locate the selected line in %s; refresh the list and try again", filepath.Base(filePath))
 }
 
 func calculateProjectColWidth(tasks []*task.Task) int {
@@ -2299,7 +2341,6 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 		fractionColWidth: fractionColWidth,
 		allItems:         items,
 		structuredMode:   config.Todo.Structured,
-		searchTerm:       "",
 	}
 
 	p := tea.NewProgram(m, tea.WithAltScreen())

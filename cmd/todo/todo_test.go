@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/vinayprograms/karya/internal/config"
+	"github.com/vinayprograms/karya/internal/editor"
 	"github.com/vinayprograms/karya/internal/task"
 )
 
@@ -234,6 +238,84 @@ func TestListTasks(t *testing.T) {
 	}
 	if len(tasks) != 0 {
 		t.Errorf("Expected 0 tasks, got %d", len(tasks))
+	}
+}
+
+func TestResolveEditorLine(t *testing.T) {
+	cfg := createTestConfig()
+	for _, test := range []struct {
+		name    string
+		content string
+		want    int
+	}{
+		{"cached duplicate", "TODO: [selected] Task #tag\nTODO: [selected] Task #tag\n", 2},
+		{"shifted task", "TODO: Task\nUnrelated\n  * TODO: [selected] Task #tag\n", 3},
+		{"changed keyword and title", "Unrelated\nTODO: mentions [selected]\nDOING: [selected] Renamed\n", 3},
+		{"removed task", "TODO: Another task\n", 0},
+		{"ambiguous moved task", "TODO: [selected] Task #tag\nUnrelated\nTODO: [selected] Task #tag\n", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "tasks.md")
+			if err := os.WriteFile(path, []byte(test.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			selected := task.ParseLine(cfg, "TODO: [selected] Task #tag", "demo", "", path)
+			selected.LineNum = 2
+			got, err := resolveEditorLine(cfg, path, selected)
+			if got != test.want || (err != nil) != (test.want == 0) {
+				t.Fatalf("resolved line = %d, error = %v; want line %d", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestEditorOpensSelectedFulltextMatch(t *testing.T) {
+	cfg := createTestConfig()
+	cfg.Directories.Projects = t.TempDir()
+	path := filepath.Join(cfg.Directories.Projects, "tasks.md")
+	if err := os.WriteFile(path, []byte("Same GRC-591\n\nSame GRC-591\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := model{config: cfg, customFilter: "*grc-591", list: list.New(nil, list.NewDefaultDelegate(), 80, 24), termWidth: 80, termHeight: 24}
+	m.applyCustomFilter()
+	if len(m.list.Items()) != 2 {
+		t.Fatalf("expected two search results, got %d", len(m.list.Items()))
+	}
+	m.list.Select(1)
+	selected := m.list.SelectedItem().(taskItem).task
+	line, err := resolveEditorLine(cfg, taskSourcePath(cfg, selected), selected)
+	if err != nil || line != 3 {
+		t.Fatalf("selected search result resolved to %d, %v; want line 3", line, err)
+	}
+}
+
+func TestVimFamilyEditorKeepsRequestedLine(t *testing.T) {
+	for _, name := range []string{"vim", "nvim", "nnvim"} {
+		t.Run(name, func(t *testing.T) {
+			startupMode := "--headless"
+			if name == "vim" {
+				startupMode = "-es"
+			}
+			path := filepath.Join(t.TempDir(), "task list.md")
+			command := editor.Command(name, path, editor.At{Line: 2})
+			if len(command.Args) != 4 || command.Args[1] != "-c" || command.Args[3] != path {
+				t.Fatalf("editor did not receive a line jump: %q", command.Args)
+			}
+			if _, err := exec.LookPath(name); err != nil {
+				t.Skipf("%s is not installed", name)
+			}
+			if err := os.WriteFile(path, []byte("first\nsecond\nthird\nfourth\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{startupMode, "-u", "NONE", "-i", "NONE", "--cmd", "autocmd VimEnter * call cursor(4, 1)"}
+			args = append(args, command.Args[1:3]...)
+			args = append(args, "-c", "autocmd VimEnter * if line('.') != 2 | cquit | endif | qall!", path)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if output, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
+				t.Fatalf("cursor did not land on the selected line: %v\n%s", err, output)
+			}
+		})
 	}
 }
 

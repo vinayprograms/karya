@@ -102,7 +102,7 @@ The monitoring works in both structured and unstructured modes.
 ### Action Keys
 
 - `/` - Start filtering
-- `Enter` - Edit selected task / Exit filter mode
+- `Enter` - Edit the selected task or full-text match at its source line / Exit filter mode
 - `s` - Switch to structured mode (zettelkasten)
 - `u` - Switch to unstructured mode (all .md files)
 - `Esc` - Exit filter mode or clear filter

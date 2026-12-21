@@ -40,7 +40,7 @@ func Command(spec, file string, at At) *exec.Cmd {
 
 	if at.Search != "" {
 		switch base {
-		case "vim", "nvim", "vi", "gvim":
+		case "vim", "nvim", "nnvim", "vi", "gvim":
 			args = append(args, "+/"+at.Search)
 		case "emacs":
 			args = append(args, "--eval",
@@ -51,7 +51,10 @@ func Command(spec, file string, at At) *exec.Cmd {
 
 	if at.Line > 0 && at.Search == "" {
 		switch base {
-		case "vim", "nvim", "vi", "gvim", "emacs", "nano":
+		case "vim", "nvim", "nnvim", "vi", "gvim":
+			args = append(args, "-c", fmt.Sprintf("autocmd VimEnter * ++once call cursor(%d, 1) | normal! zv", at.Line), file)
+			return exec.Command(name, args...)
+		case "emacs", "nano":
 			args = append(args, fmt.Sprintf("+%d", at.Line), file)
 			return exec.Command(name, args...)
 		case "code", "code-insiders":
