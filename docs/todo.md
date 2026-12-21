@@ -92,6 +92,8 @@ The monitoring works in both structured and unstructured modes.
 
 ## Interactive Mode
 
+The `╰─` child connector and subtask keyword move together three spaces per nesting level. If the indent and keyword do not fit in the keyword column, the row uses the deepest indent that fits with `…` before the full keyword. Shorter keywords can fit more levels. Progress counts and titles stay aligned in their own columns.
+
 ### Navigation Keys
 
 - `j/k` or `↑/↓` - Navigate tasks (vim-style)

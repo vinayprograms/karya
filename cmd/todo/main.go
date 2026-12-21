@@ -135,14 +135,15 @@ func (i taskItem) render(isSelected, pad bool) string {
 		parts = append(parts, colors.prjColor.Render(fmt.Sprintf("%-16s", i.task.Zettel)))
 	}
 
-	// Indicator slot (always 2 display columns):
+	// Indicator slot (2 display columns, plus nesting indent):
 	//   ⌊  for child tasks (connector to parent above)
 	//   ◑  for root tasks with pending children
 	//      blank otherwise
 	done, total := i.task.PendingChildCount(i.config)
 	hasPending := total > 0 && done < total
+	indent, keyword := nestedKeyword(i.task, i.keywordColWidth)
 	if i.task.Parent != nil {
-		parts = append(parts, colors.childConnectorColor.Render("╰─"))
+		parts = append(parts, strings.Repeat(" ", indent)+colors.childConnectorColor.Render("╰─"))
 	} else if hasPending {
 		parts = append(parts, colors.pendingChildColor.Render("◑ "))
 	} else {
@@ -150,7 +151,8 @@ func (i taskItem) render(isSelected, pad bool) string {
 	}
 
 	kwStyle, titleStyle := statusStyles(i.task.Status(i.config))
-	parts = append(parts, kwStyle.Render(fmt.Sprintf("%-*s", i.keywordColWidth, i.task.Keyword)))
+	padding := max(0, i.keywordColWidth-indent-lipgloss.Width(keyword))
+	parts = append(parts, kwStyle.Render(keyword+strings.Repeat(" ", padding)))
 
 	// Progress fraction column immediately after keyword (fixed width, blank when not applicable)
 	if i.fractionColWidth > 0 {
@@ -1608,14 +1610,38 @@ func calculateProjectColWidth(tasks []*task.Task) int {
 	return maxLen
 }
 
-func calculateKeywordColWidth(tasks []*task.Task) int {
-	maxLen := 4 // Minimum width for short keywords like "TODO"
-	for _, t := range tasks {
-		if len(t.Keyword) > maxLen {
-			maxLen = len(t.Keyword)
-		}
+const (
+	taskIndentStep      = 3
+	keywordColumnBudget = 15
+	keywordOverflow     = "…"
+)
+
+func taskDepth(t *task.Task) int {
+	depth := 0
+	for parent := t.Parent; parent != nil; parent = parent.Parent {
+		depth++
 	}
-	return maxLen
+	return depth
+}
+
+func nestedKeyword(t *task.Task, width int) (indent int, keyword string) {
+	indent = taskDepth(t) * taskIndentStep
+	available := width - lipgloss.Width(t.Keyword)
+	if indent == 0 || indent <= available {
+		return indent, t.Keyword
+	}
+	available = max(0, available-lipgloss.Width(keywordOverflow))
+	return (available / taskIndentStep) * taskIndentStep, keywordOverflow + t.Keyword
+}
+
+func calculateKeywordColWidth(tasks []*task.Task) int {
+	width, budget := 4, keywordColumnBudget
+	for _, t := range tasks {
+		keywordWidth := lipgloss.Width(t.Keyword)
+		width = max(width, taskDepth(t)*taskIndentStep+keywordWidth)
+		budget = max(budget, keywordWidth+lipgloss.Width(keywordOverflow))
+	}
+	return min(width, budget)
 }
 
 func calculateFractionColWidth(tasks []*task.Task, cfg *configpkg.Config) int {

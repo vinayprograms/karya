@@ -389,6 +389,47 @@ func TestGroupAndFilterCompletedSubtasks(t *testing.T) {
 	}
 }
 
+func TestTaskItemKeywordNesting(t *testing.T) {
+	cfg := createTestConfig()
+	root := &task.Task{Keyword: "COMPLETED", Title: "Sample title", Project: "test"}
+	tasks := []*task.Task{root}
+	for depth := 1; depth <= 12; depth++ {
+		tasks = append(tasks, &task.Task{Keyword: "TODO", Title: root.Title, Project: root.Project, Parent: tasks[depth-1]})
+	}
+	tasks[1].Keyword = "DOING"
+	longChild := &task.Task{Keyword: "COMPLETED", Title: root.Title, Parent: tasks[2]}
+	root.Children = []*task.Task{tasks[1]}
+	width := calculateKeywordColWidth(append(tasks, longChild))
+	if width != 15 {
+		t.Fatalf("keyword column width = %d, want 15", width)
+	}
+	for _, test := range []struct {
+		task *task.Task
+		want string
+	}{
+		{root, "◑  COMPLETED"},
+		{tasks[1], "   ╰─ DOING"},
+		{tasks[2], "      ╰─ TODO"},
+		{tasks[3], "         ╰─ TODO"},
+		{longChild, "   ╰─ …COMPLETED"},
+		{tasks[4], "         ╰─ …TODO"},
+		{tasks[12], "         ╰─ …TODO"},
+	} {
+		item := NewTaskItem(cfg, test.task, 6, width, 5, 40, false)
+		row := ansi.Strip(item.render(false, true))
+		prefix, _, found := strings.Cut(row, root.Title)
+		if !found || !strings.HasPrefix(prefix[7:], test.want) {
+			t.Errorf("row = %q, want keyword area starting with %q", row, test.want)
+		}
+		if got := ansi.StringWidth(prefix); got != 34 {
+			t.Errorf("row %q: title starts at column %d, want 34", row, got)
+		}
+	}
+	if indent, keyword := nestedKeyword(tasks[4], 16); indent != 12 || keyword != "TODO" {
+		t.Errorf("wider column: got indent %d and keyword %q, want 12 and TODO", indent, keyword)
+	}
+}
+
 func TestTaskItemMarkdownRendering(t *testing.T) {
 	cfg := createTestConfig()
 
