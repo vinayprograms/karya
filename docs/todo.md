@@ -51,6 +51,19 @@ TODO: [b] Task B ^a  # Creates a cycle: a → b → a
 
 Both tasks will be highlighted with the cycle indicator to help you identify and resolve the circular dependency.
 
+## Relationship CLI commands
+
+Use `todo links <ID>` to list its prerequisites, including completed tasks. Add `--dependents` to list tasks that reference that ID. `todo dependencies <ID>` and `todo dependents <ID>` are aliases.
+
+```bash
+todo links ST-3252
+todo links ST-3252 --dependents
+todo dependencies ST-3252
+todo dependents ST-3252
+```
+
+The `^` TUI picker loads relationships including completed tasks and refreshes its links when watched files change. Selecting a linked task opens its source file at that task's line in the configured editor; the main TUI's visibility settings and filters remain unchanged.
+
 ## Tool usage
 
 ```bash
@@ -105,6 +118,7 @@ The `╰─` child connector and subtask keyword move together three spaces per 
 
 - `/` - Start filtering
 - `Enter` - Edit the selected task or full-text match at its source line / Exit filter mode
+- `^` - Open the selected task's dependency links; choose a prerequisite or dependent and press Enter to jump to it. Completed tasks are included; Esc returns to the original task.
 - `s` - Switch to structured mode (zettelkasten)
 - `u` - Switch to unstructured mode (all .md files)
 - `Esc` - Exit filter mode or clear filter

@@ -300,6 +300,37 @@ func (i noResultsItem) Title() string { return "No results found" }
 
 func (i noResultsItem) Description() string { return "" }
 
+type relationshipItem struct {
+	label  string
+	id     string
+	target *task.Task
+}
+
+func (i relationshipItem) FilterValue() string {
+	if i.target == nil {
+		return fmt.Sprintf("%s %s", i.label, i.id)
+	}
+	return fmt.Sprintf("%s %s %s", i.label, i.target.ID, i.target.Title)
+}
+
+func (i relationshipItem) Title() string {
+	if i.target == nil {
+		return fmt.Sprintf("%-12s [%s]", i.label, i.id)
+	}
+	cycle := ""
+	if i.target.InCycle {
+		cycle = " ⟲"
+	}
+	return fmt.Sprintf("%-12s [%s] %s%s", i.label, i.target.ID, i.target.Title, cycle)
+}
+
+func (i relationshipItem) Description() string {
+	if i.target == nil {
+		return "Not found in the current task scope"
+	}
+	return i.target.Project
+}
+
 type model struct {
 	list             list.Model
 	tasks            []*task.Task
@@ -331,6 +362,11 @@ type model struct {
 
 	// Detail view state
 	showingDetailView bool
+
+	showingRelationships bool
+	relationshipPicker   list.Model
+	relationshipTask     *task.Task
+	relationshipTasks    []*task.Task
 
 	// Date picker state
 	showingDatePicker bool
@@ -423,6 +459,21 @@ type loadingDoneMsg struct {
 	err   error
 }
 
+type relationshipTasksReloadedMsg struct {
+	tasks []*task.Task
+	err   error
+}
+
+func reloadRelationshipTasksCmd(cfg *configpkg.Config) tea.Cmd {
+	return func() tea.Msg {
+		tasks, err := relationshipLookupTasks(cfg)
+		if err == nil {
+			task.DetectCycles(tasks)
+		}
+		return relationshipTasksReloadedMsg{tasks: tasks, err: err}
+	}
+}
+
 type statusUpdateMsg struct {
 	err     error
 	message string
@@ -435,6 +486,58 @@ func waitForFileChange(watcher *fsnotify.Watcher) tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.showingRelationships {
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.String() == "ctrl+c" {
+				m.quitting = true
+				if m.watcher != nil {
+					m.watcher.Close()
+				}
+				return m, tea.Quit
+			}
+			if msg.String() == "esc" || msg.String() == "q" {
+				m.closeRelationshipPicker()
+				return m, nil
+			}
+			if msg.String() == "enter" {
+				if item, ok := m.relationshipPicker.SelectedItem().(relationshipItem); ok {
+					if item.target == nil {
+						m.statusMessage = fmt.Sprintf("Linked task %q was not found in the current scope", item.id)
+						return m, nil
+					}
+					m.showingRelationships = false
+					m.relationshipTask = nil
+					m.relationshipTasks = nil
+					if m.watcher != nil {
+						updateWatcher(m.watcher, m.config, m.project)
+					}
+					return m, openEditorCmd(m.config, item.target)
+				}
+				return m, nil
+			}
+			var cmd tea.Cmd
+			m.relationshipPicker, cmd = m.relationshipPicker.Update(msg)
+			return m, cmd
+		case tea.WindowSizeMsg:
+			m.termWidth = msg.Width
+			m.termHeight = msg.Height
+			m.relationshipPicker.SetSize(msg.Width-4, msg.Height-6)
+			return m, nil
+		case fileChangedMsg:
+			return m, tea.Batch(reloadRelationshipTasksCmd(m.config), waitForFileChange(m.watcher))
+		case relationshipTasksReloadedMsg:
+			if msg.err != nil {
+				m.statusMessage = fmt.Sprintf("Could not refresh linked tasks: %v", msg.err)
+				return m, nil
+			}
+			m.relationshipTasks = msg.tasks
+			m.refreshRelationshipPicker()
+			return m, nil
+		}
+		return m, nil
+	}
+
 	// Handle pending-child warning — informational only, completion is
 	// blocked outright (see task.ErrPendingChildren), so there's no override.
 	if m.showingPendingChildWarning {
@@ -703,6 +806,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			switch msg.String() {
+			case "^":
+				if i, ok := m.list.SelectedItem().(taskItem); ok {
+					cmd := m.openRelationshipPicker(i.task)
+					return m, cmd
+				}
 			case "enter":
 				// Only open editor if not actively filtering
 				if !m.filtering {
@@ -1091,6 +1199,10 @@ func (m model) View() string {
 		return ""
 	}
 
+	if m.showingRelationships {
+		return m.relationshipPicker.View()
+	}
+
 	// Show detail view overlay if active
 	if m.showingDetailView {
 		return m.renderDetailView()
@@ -1210,6 +1322,88 @@ func (m model) View() string {
 // renderStatusSelector renders the status selector popup
 func (m model) renderStatusSelector() string {
 	return m.statusPicker.View(m.termWidth)
+}
+
+func (m *model) openRelationshipPicker(current *task.Task) tea.Cmd {
+	if current == nil {
+		return nil
+	}
+	m.relationshipTask = current
+	m.relationshipTasks = nil
+	m.relationshipPicker = list.New([]list.Item{relationshipItem{label: "Loading task links..."}}, list.NewDefaultDelegate(), m.termWidth-4, m.termHeight-6)
+	m.showingRelationships = true
+	if m.watcher != nil {
+		updateWatcher(m.watcher, m.config, "")
+	}
+	return reloadRelationshipTasksCmd(m.config)
+}
+
+func (m *model) refreshRelationshipPicker() {
+	if m.relationshipTask == nil {
+		return
+	}
+	var current *task.Task
+	for _, candidate := range m.relationshipTasks {
+		if taskIdentityKey(candidate) == taskIdentityKey(m.relationshipTask) {
+			current = candidate
+			break
+		}
+	}
+	if current == nil {
+		m.relationshipPicker = list.New([]list.Item{relationshipItem{label: "Current task no longer exists"}}, list.NewDefaultDelegate(), m.termWidth-4, m.termHeight-6)
+		m.showingRelationships = true
+		return
+	}
+	m.relationshipTask = current
+	items := make([]list.Item, 0)
+	dependencies := task.GetDependencies(m.relationshipTasks, current)
+	dependents := task.GetDependents(m.relationshipTasks, current)
+	missingReferences := make([]string, 0)
+	for _, refID := range current.References {
+		if task.GetTaskByID(m.relationshipTasks, refID) == nil {
+			missingReferences = append(missingReferences, refID)
+		}
+	}
+
+	if len(current.References) > 0 {
+		items = append(items, relationshipItem{label: "Depends on"})
+		for _, target := range dependencies {
+			items = append(items, relationshipItem{label: "prerequisite", target: target})
+		}
+		for _, refID := range missingReferences {
+			items = append(items, relationshipItem{label: "missing", id: refID})
+		}
+	}
+	if len(dependents) > 0 {
+		items = append(items, relationshipItem{label: "Blocks"})
+		for _, target := range dependents {
+			items = append(items, relationshipItem{label: "dependent", target: target})
+		}
+	}
+	if len(current.References) == 0 && len(dependents) == 0 {
+		items = append(items, relationshipItem{label: "No linked tasks"})
+	}
+
+	delegate := list.NewDefaultDelegate()
+	delegate.ShowDescription = true
+	m.relationshipPicker = list.New(items, delegate, m.termWidth-4, m.termHeight-6)
+	if current.ID != "" {
+		m.relationshipPicker.Title = fmt.Sprintf("Links for [%s] %s", current.ID, current.Title)
+	} else {
+		m.relationshipPicker.Title = fmt.Sprintf("Links for %s", current.Title)
+	}
+	m.relationshipPicker.SetShowStatusBar(false)
+	m.relationshipPicker.SetFilteringEnabled(false)
+	m.showingRelationships = true
+}
+
+func (m *model) closeRelationshipPicker() {
+	m.showingRelationships = false
+	m.relationshipTask = nil
+	m.relationshipTasks = nil
+	if m.watcher != nil {
+		updateWatcher(m.watcher, m.config, m.project)
+	}
 }
 
 // renderPendingChildWarning renders the warning overlay for completing a parent with active children
@@ -1512,6 +1706,10 @@ func (m model) renderTitle() string {
 		Background(lipgloss.Color(m.config.Colors.ProjectColor)).
 		Padding(0, 1).
 		Render(title)
+}
+
+func relationshipLookupTasks(cfg *configpkg.Config) ([]*task.Task, error) {
+	return task.ListTasks(cfg, "", true)
 }
 
 func loadTasksCmd(cfg *configpkg.Config, project string) tea.Cmd {
@@ -1917,6 +2115,12 @@ func main() {
 		})
 		tasks, _ = task.Partition(tasks, config)
 		printTasksPlain(config, tasks)
+	case "links", "dependencies", "dependents":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Usage: todo links <task-id> [--dependents]")
+			os.Exit(1)
+		}
+		showRelationshipCLI(config, args[1], subcommand == "dependents" || (len(args) > 2 && args[2] == "--dependents"))
 	case "projects":
 		summary, err := task.SummarizeProjects(config)
 		if err != nil {
@@ -2065,6 +2269,38 @@ func main() {
 	}
 }
 
+func showRelationshipCLI(cfg *configpkg.Config, id string, showDependents bool) {
+	tasks, err := task.ListTasks(cfg, "", true)
+	if err != nil {
+		log.Fatal(err)
+	}
+	task.DetectCycles(tasks)
+	current := task.GetTaskByID(tasks, id)
+	if current == nil {
+		fmt.Fprintf(os.Stderr, "task %q not found\n", id)
+		os.Exit(1)
+	}
+
+	linked := task.GetDependencies(tasks, current)
+	direction := "Depends on"
+	if showDependents {
+		linked = task.GetDependents(tasks, current)
+		direction = "Blocks"
+	}
+	fmt.Printf("[%s] %s: %s\n", current.ID, current.Title, direction)
+	if len(linked) == 0 {
+		fmt.Println("  (none)")
+		return
+	}
+	for _, target := range linked {
+		cycle := ""
+		if target.InCycle {
+			cycle = " ⟲"
+		}
+		fmt.Printf("  [%s] %s (%s)%s\n", target.ID, target.Title, target.Project, cycle)
+	}
+}
+
 func matchTaskTitle(t *task.Task, query string) bool {
 	q := strings.ToLower(query)
 	if strings.EqualFold(t.RawTitle, query) {
@@ -2085,6 +2321,9 @@ OPTIONS:
 COMMANDS:
     (no command)        Show interactive TUI with all tasks
     ls [PROJECT]        List tasks in plain text format (for scripting)
+    links <ID>          Show prerequisites; add --dependents to show blocked tasks
+    dependencies <ID>   Alias for links <ID>
+    dependents <ID>     Alias for links <ID> --dependents
     projects            Show project summary table with task counts
     pl                  Show project list in plain text format
     clock-in <p> <k> <t> Clock in on a task (project, keyword, title)
@@ -2111,6 +2350,7 @@ INTERACTIVE MODE:
     ACTIONS:
     Type '/' to filter  Filter tasks list (See FILTERING below)
     Enter               Edit selected task at specific line / Exit filter mode
+    ^                   Follow prerequisite/dependent task links
     t                   Change task status (opens keyword selector)
     s                   Switch to structured mode (zettelkasten format)
     u                   Switch to unstructured mode (all .md files)
@@ -2131,6 +2371,10 @@ EXAMPLES:
     todo -v                        # Show all tasks with Zettel ID column
     todo --verbose ls              # List all tasks in verbose mode
     todo ls myproject              # List tasks for specific project
+    todo links ST-3252             # Show prerequisites of ST-3252, including completed tasks
+    todo links ST-3252 --dependents # Show tasks depending on ST-3252
+    todo dependencies ST-3252      # Alias for todo links
+    todo dependents ST-3252        # Alias for todo links --dependents
     todo -v myproject              # Show tasks for myproject with details
     todo projects                  # Show project summary table
     todo pl                        # Show project list (plain text)
@@ -2257,6 +2501,10 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 				key.WithHelp("v", "detail"),
 			),
 			key.NewBinding(
+				key.WithKeys("^"),
+				key.WithHelp("^", "follow links"),
+			),
+			key.NewBinding(
 				key.WithKeys("S"),
 				key.WithHelp("S", "schedule"),
 			),
@@ -2288,6 +2536,10 @@ func showInteractiveTUI(config *configpkg.Config, project string) {
 			key.NewBinding(
 				key.WithKeys("v"),
 				key.WithHelp("v", "show task detail view"),
+			),
+			key.NewBinding(
+				key.WithKeys("^"),
+				key.WithHelp("^", "follow task links"),
 			),
 			key.NewBinding(
 				key.WithKeys("S"),

@@ -241,6 +241,125 @@ func TestListTasks(t *testing.T) {
 	}
 }
 
+func TestRelationshipPickerListsLinksAndJumps(t *testing.T) {
+	cfg := createTestConfig()
+	current := &task.Task{ID: "test", Title: "Run tests", FilePath: "/tmp/tasks.md", LineNum: 1, References: []string{"build"}}
+	prerequisite := &task.Task{ID: "build", Title: "Build project", FilePath: "/tmp/tasks.md", LineNum: 2, Project: "demo"}
+	dependent := &task.Task{ID: "deploy", Title: "Deploy project", FilePath: "/tmp/tasks.md", LineNum: 3, References: []string{"test"}, InCycle: true}
+	items := []list.Item{
+		taskItem{task: current},
+		taskItem{task: prerequisite},
+		taskItem{task: dependent},
+	}
+	l := list.New(items, list.NewDefaultDelegate(), 80, 24)
+	l.Select(0)
+	m := model{config: cfg, list: l, tasks: []*task.Task{current, prerequisite, dependent}, allItems: items, customFilter: "hidden", termWidth: 80, termHeight: 24}
+
+	m.relationshipTask = current
+	m.relationshipTasks = []*task.Task{current, prerequisite, dependent}
+	m.refreshRelationshipPicker()
+	if !m.showingRelationships {
+		t.Fatal("relationship picker did not open")
+	}
+	if got, want := len(m.relationshipPicker.Items()), 4; got != want {
+		t.Fatalf("picker item count = %d, want %d", got, want)
+	}
+	if got := m.relationshipPicker.Items()[1].(relationshipItem).target; got != prerequisite {
+		t.Fatalf("prerequisite target = %v, want %v", got, prerequisite)
+	}
+	if got := m.relationshipPicker.Items()[3].(relationshipItem).target; got != dependent {
+		t.Fatalf("dependent target = %v, want %v", got, dependent)
+	}
+	if got := m.relationshipPicker.Items()[3].(relationshipItem).Title(); !strings.Contains(got, "⟲") {
+		t.Fatalf("cycle indicator missing from picker item %q", got)
+	}
+
+	if selected, ok := m.list.SelectedItem().(taskItem); !ok || selected.task.ID != current.ID {
+		t.Fatal("opening the link picker changed the main list selection")
+	}
+}
+
+func TestCaretOpensRelationshipPickerAndEnterJumps(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "tasks.md")
+	if err := os.WriteFile(filePath, []byte("TODO: [source] Source ^target\nTODO: [target] Target\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	current := &task.Task{Keyword: "TODO", ID: "source", Title: "Source", FilePath: filePath, LineNum: 1, References: []string{"target"}}
+	target := &task.Task{Keyword: "TODO", ID: "target", Title: "Target", FilePath: filePath, LineNum: 2}
+	items := []list.Item{taskItem{task: current}, taskItem{task: target}}
+	l := list.New(items, list.NewDefaultDelegate(), 80, 24)
+	m := model{list: l, tasks: []*task.Task{current, target}, allItems: items, config: createTestConfig(), customFilter: "source", termWidth: 80, termHeight: 24}
+
+	cmd := m.openRelationshipPicker(current)
+	if cmd == nil {
+		t.Fatal("opening relationship picker did not request a task reload")
+	}
+	m.relationshipTasks = []*task.Task{current, target}
+	m.tasks = []*task.Task{current, target}
+	m.refreshRelationshipPicker()
+	if !m.showingRelationships {
+		t.Fatal("relationship picker did not open")
+	}
+	m.relationshipPicker.Select(1)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(model)
+	if m.showingRelationships {
+		t.Fatal("Enter did not close the relationship picker")
+	}
+	if cmd == nil {
+		t.Fatal("Enter did not open the linked task's source file")
+	}
+	if m.list.Items()[0].(taskItem).task.ID != current.ID || m.list.Items()[1].(taskItem).task.ID != target.ID {
+		t.Fatal("jumping to a linked task replaced the main list contents")
+	}
+	if m.customFilter != "source" {
+		t.Fatalf("filter = %q, want it preserved", m.customFilter)
+	}
+	selected, ok := m.list.SelectedItem().(taskItem)
+	if !ok || selected.task.ID != current.ID {
+		t.Fatalf("selected item = %#v, want original task %q", m.list.SelectedItem(), current.ID)
+	}
+}
+
+func TestRelationshipLookupIncludesCompletedTargets(t *testing.T) {
+	cfg := createTestConfig()
+	projectDir := t.TempDir()
+	cfg.Directories.Projects = projectDir
+	cfg.Todo.Structured = false
+	if err := os.WriteFile(filepath.Join(projectDir, "tasks.md"), []byte("TODO: [active] Active task ^done\nDONE: [done] Completed prerequisite\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tasks, err := relationshipLookupTasks(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := task.GetTaskByID(tasks, "active")
+	if current == nil {
+		t.Fatal("active task was not loaded")
+	}
+	dependencies := task.GetDependencies(tasks, current)
+	if len(dependencies) != 1 || dependencies[0].ID != "done" {
+		t.Fatalf("dependencies = %#v, want completed task [done]", dependencies)
+	}
+}
+
+func TestRelationshipPickerShowsMissingReferences(t *testing.T) {
+	current := &task.Task{ID: "source", Title: "Source task", References: []string{"missing"}}
+	m := model{tasks: []*task.Task{current}, termWidth: 80, termHeight: 24}
+
+	m.relationshipTask = current
+	m.relationshipTasks = []*task.Task{current}
+	m.refreshRelationshipPicker()
+	item, ok := m.relationshipPicker.Items()[1].(relationshipItem)
+	if !ok || item.target != nil || item.id != "missing" {
+		t.Fatalf("missing reference item = %#v, want missing ID entry", m.relationshipPicker.Items()[1])
+	}
+	if got := item.Description(); !strings.Contains(got, "Not found") {
+		t.Fatalf("missing reference description = %q", got)
+	}
+}
+
 func TestResolveEditorLine(t *testing.T) {
 	cfg := createTestConfig()
 	for _, test := range []struct {
